@@ -1,6 +1,7 @@
 package hu.zseton.assistant.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,7 @@ fun TasksScreen(viewModel: MainViewModel) {
 
     var promptInput by remember { mutableStateOf("") }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var viewingResultTask by remember { mutableStateOf<TaskEntity?>(null) }
 
     val activeCount = tasks.count { it.enabled }
 
@@ -215,12 +217,41 @@ fun TasksScreen(viewModel: MainViewModel) {
                 TaskCardItem(
                     task = task,
                     onToggle = { viewModel.toggleTask(task, it) },
-                    onDelete = { viewModel.deleteTask(task) }
+                    onDelete = { viewModel.deleteTask(task) },
+                    onOpenResult = { viewingResultTask = task }
                 )
             }
 
             item { Spacer(Modifier.height(16.dp)) }
         }
+    }
+
+    if (viewingResultTask != null) {
+        val t = viewingResultTask!!
+        AlertDialog(
+            onDismissRequest = { viewingResultTask = null },
+            containerColor = SurfaceDark,
+            title = { Text(t.title, color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = t.lastResult ?: "Még nincs eredmény.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        lineHeight = 22.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewingResultTask = null }) {
+                    Text("Bezárás", color = AccentCoral, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     if (showLogsDialog) {
@@ -277,7 +308,8 @@ fun TasksScreen(viewModel: MainViewModel) {
 private fun TaskCardItem(
     task: TaskEntity,
     onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenResult: () -> Unit
 ) {
     val triggerSummary = remember(task.triggerType, task.triggerConfigJson) {
         TaskTriggerEvaluator.describeTriggerHu(task)
@@ -346,12 +378,20 @@ private fun TaskCardItem(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = BgDark,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenResult() }
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Utolsó értesítés ($lastTime)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                        Spacer(Modifier.height(3.dp))
-                        Text(task.lastResult, style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 3)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Utolsó értesítés ($lastTime)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            Text("Teljes megnyitása", style = MaterialTheme.typography.labelSmall, color = AccentCoral, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(task.lastResult, style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 4)
                     }
                 }
             }

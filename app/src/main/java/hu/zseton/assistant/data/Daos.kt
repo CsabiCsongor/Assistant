@@ -63,7 +63,7 @@ interface TaskDao {
     @Update
     suspend fun update(task: TaskEntity)
 
-    @Query("UPDATE tasks SET enabled = :enabled, updatedAt = :now WHERE id = :id")
+    @Query("UPDATE tasks SET enabled = :enabled, lastTriggeredAt = CASE WHEN :enabled = 1 THEN NULL ELSE lastTriggeredAt END, updatedAt = :now WHERE id = :id")
     suspend fun setEnabled(id: Long, enabled: Boolean, now: Long = System.currentTimeMillis())
 
     @Query(

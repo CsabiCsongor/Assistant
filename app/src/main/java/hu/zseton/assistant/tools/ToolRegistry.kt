@@ -30,12 +30,16 @@ class ToolRegistry(
      * Token-efficient dynamic tool selector: only sends tool schemas relevant to the message
      * so input tokens stay ~300-800 instead of 5000+.
      */
-    fun getToolsSchemaForText(text: String, includeAllTaskTools: Boolean = false): JSONArray {
+    fun getToolsSchemaForText(
+        text: String,
+        includeAllTaskTools: Boolean = false,
+        forAutonomousExecution: Boolean = false
+    ): JSONArray {
         val t = text.lowercase(Locale.getDefault())
         val arr = JSONArray()
 
-        // Always-small core: create_task + search_phone_notes + get_current_location
-        if (includeAllTaskTools || containsAny(t, "ha ", "amikor", "közel", "kozel", "figyel", "feladat", "minden ", "reggel", "este", "értesít", "ertesit", "szólj", "szolj", "kapcsold", "töröl", "torol")) {
+        // Never expose create_task/toggle_task/delete_task during autonomous execution!
+        if (!forAutonomousExecution && (includeAllTaskTools || containsAny(t, "ha ", "amikor", "közel", "kozel", "figyel", "feladat", "minden ", "reggel", "este", "értesít", "ertesit", "szólj", "szolj", "kapcsold", "töröl", "torol"))) {
             arr.put(toolDef("create_task", "Create background watcher task.", JSONObject()
                 .put("title", p("string"))
                 .put("description", p("string"))
@@ -54,7 +58,9 @@ class ToolRegistry(
             arr.put(toolDef("delete_task", "Delete task.", JSONObject().put("title", p("string"))))
         }
 
-        if (containsAny(t, "jegyzet", "lista", "felírt", "felirt", "fájl", "fajl", "dokumentum")) {
+        if (containsAny(t, "jegyzet", "felírt", "felirt", "fájl", "fajl", "dokumentum") ||
+            (!forAutonomousExecution && containsAny(t, "lista"))
+        ) {
             arr.put(toolDef("search_phone_notes", "Search phone Notes app.", JSONObject().put("query", p("string"))))
             arr.put(toolDef("open_phone_notes_app", "Open phone Notes app.", JSONObject()))
             arr.put(toolDef("list_device_files", "List storage dir.", JSONObject().put("path", p("string"))))
@@ -99,7 +105,9 @@ class ToolRegistry(
             arr.put(toolDef("send_sms", "Send SMS.", JSONObject().put("phone_number", p("string")).put("message", p("string")), listOf("phone_number", "message")))
         }
 
-        if (containsAny(t, "zseblámpa", "zseblampa", "vaku", "hangerő", "hangero", "némít", "nemit", "rezg", "fényerő", "fenyero", "ébreszt", "ebreszt", "időzít", "idozit", "nyisd", "indít", "indit", "akku", "wifi", "wi-fi", "állapot", "allapot", "értesít", "ertesit", "képernyő", "kepernyo", "olvasd fel")) {
+        if (containsAny(t, "zseblámpa", "zseblampa", "vaku", "hangerő", "hangero", "némít", "nemit", "rezg", "fényerő", "fenyero", "ébreszt", "ebreszt", "időzít", "idozit", "nyisd", "indít", "indit", "akku", "wifi", "wi-fi", "állapot", "allapot", "képernyő", "kepernyo", "olvasd fel") ||
+            (!forAutonomousExecution && containsAny(t, "értesít", "ertesit"))
+        ) {
             arr.put(toolDef("get_device_status", "Get battery/wifi/volume/time.", JSONObject()))
             arr.put(toolDef("toggle_flashlight", "Flashlight on/off.", JSONObject().put("enabled", p("boolean")), listOf("enabled")))
             arr.put(toolDef("set_volume", "Set volume 0..100.", JSONObject().put("stream", p("string")).put("percent", p("integer")), listOf("stream", "percent")))
@@ -108,7 +116,9 @@ class ToolRegistry(
             arr.put(toolDef("set_alarm", "Set alarm.", JSONObject().put("hour", p("integer")).put("minute", p("integer")).put("message", p("string")), listOf("hour", "minute")))
             arr.put(toolDef("set_timer", "Start timer.", JSONObject().put("seconds", p("integer")).put("message", p("string")), listOf("seconds")))
             arr.put(toolDef("launch_app", "Launch app by name.", JSONObject().put("app_name", p("string")), listOf("app_name")))
-            arr.put(toolDef("send_notification", "Show interactive notification.", JSONObject().put("title", p("string")).put("message", p("string")), listOf("title", "message")))
+            if (!forAutonomousExecution) {
+                arr.put(toolDef("send_notification", "Show interactive notification.", JSONObject().put("title", p("string")).put("message", p("string")), listOf("title", "message")))
+            }
             arr.put(toolDef("get_recent_notifications", "Read recent notifications.", JSONObject().put("limit", p("integer"))))
             arr.put(toolDef("get_screen_text", "Read screen text.", JSONObject()))
             arr.put(toolDef("speak_text", "Speak text aloud.", JSONObject().put("text", p("string")), listOf("text")))

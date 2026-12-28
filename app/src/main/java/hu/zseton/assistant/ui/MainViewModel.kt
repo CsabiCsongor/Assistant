@@ -103,6 +103,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTask(task: TaskEntity, enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             container.db.taskDao().setEnabled(task.id, enabled)
+            AssistantMonitorService.resetTaskState(task.id)
             if (!enabled) hu.zseton.assistant.service.TaskAlarmScheduler.cancelTask(app, task.id)
             AssistantMonitorService.syncWithTasks(app)
             _snackbarMessage.value = if (enabled) "Aktív: ${task.title}" else "Szüneteltetve: ${task.title}"

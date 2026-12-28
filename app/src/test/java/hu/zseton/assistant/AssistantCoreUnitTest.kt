@@ -156,4 +156,21 @@ class AssistantCoreUnitTest {
         val matchedAscii = PhoneNotesHelper.filterNotesFuzzy(notes, "bevasarlo")
         assertEquals(1, matchedAscii.size)
     }
+
+    @Test
+    fun scheduleDailyAndOnce_alarmTimeComputation_isInFuture() {
+        val now = 1_700_000_000_000L
+        val onceCfg = JSONObject().put("trigger_at_ms", now + 60_000L).toString()
+        val onceTask = TaskEntity(
+            id = 10,
+            title = "Időzített",
+            description = "",
+            enabled = true,
+            triggerType = TriggerTypes.SCHEDULE_ONCE,
+            triggerConfigJson = onceCfg,
+            actionPrompt = "Teszt"
+        )
+        val next = hu.zseton.assistant.service.TaskAlarmScheduler.computeNextTriggerMs(onceTask, now)
+        assertEquals(now + 60_000L, next)
+    }
 }

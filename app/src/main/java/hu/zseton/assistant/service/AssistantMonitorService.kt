@@ -51,6 +51,10 @@ class AssistantMonitorService : Service() {
     private val geofenceState = ConcurrentHashMap<Long, Boolean>()
     private val executingTasks = ConcurrentHashMap.newKeySet<Long>()
 
+    init {
+        activeInstance = this
+    }
+
     // Cache Overpass POI results per task to avoid redundant API hits when user hasn't moved
     private data class PoiCacheEntry(
         val lat: Double,
@@ -111,6 +115,7 @@ class AssistantMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         unregisterReceivers()
         unregisterLocationUpdates()
         monitorLoopJob?.cancel()
@@ -391,7 +396,19 @@ class AssistantMonitorService : Service() {
         }
     }
 
+    fun clearTaskState(taskId: Long) {
+        geofenceState.remove(taskId)
+        poiCache.remove(taskId)
+    }
+
     companion object {
+        @Volatile
+        private var activeInstance: AssistantMonitorService? = null
+
+        fun resetTaskState(taskId: Long) {
+            activeInstance?.clearTaskState(taskId)
+        }
+
         const val ACTION_START = "hu.zseton.assistant.ACTION_START_MONITOR"
         const val ACTION_STOP = "hu.zseton.assistant.ACTION_STOP_MONITOR"
 

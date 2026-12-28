@@ -16,6 +16,7 @@ import hu.zseton.assistant.tools.TtsManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -48,7 +49,6 @@ class AssistantAgent(
             )
         )
 
-        // Only send the last 4 messages (2 recent exchanges) + compact system prompt -> low token usage
         val recent = db.chatDao().getRecent(4).reversed()
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt()))
@@ -59,7 +59,7 @@ class AssistantAgent(
             messages.put(JSONObject().put("role", apiRole).put("content", body))
         }
 
-        val tools = toolRegistry.getToolsSchemaForText(trimmed, includeAllTaskTools = false)
+        val tools = toolRegistry.getToolsSchemaForText(trimmed, includeAllTaskTools = false, forAutonomousExecution = false)
         val result = runAgentLoop(messages, tools, onStatus)
 
         db.chatDao().insert(
@@ -84,11 +84,11 @@ class AssistantAgent(
 
         val messages = JSONArray()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale("hu", "HU"))
-        val sys = "Idő: ${fmt.format(Date())}. Hívd meg a create_task eszközt egyszer a felhasználó promptja alapján. Konkrét hely/cím -> LOCATION_GEOFENCE (place_name, radius_meters, on_enter=true). Helytípus -> NEARBY_POI. Időpont -> SCHEDULE_DAILY/INTERVAL/ONCE. Értesítés -> NOTIFICATION. Wi-Fi -> WIFI_CONNECTED. Akku -> BATTERY_LEVEL."
+        val sys = "Idő: ${fmt.format(Date())}. Hívd meg a create_task eszközt egyszer a felhasználó promptja alapján. Konkrét hely/cím -> LOCATION_GEOFENCE (place_name, radius_meters, on_enter=true). Helytípus -> NEARBY_POI. Időpont -> SCHEDULE_DAILY/INTERVAL/ONCE. Értesítés -> NOTIFICATION. Wi-Fi -> WIFI_CONNECTED. Akku -> BATTERY_LEVEL. A description és az action_prompt pontosan őrizze meg a felhasználó összes kérését!"
         messages.put(JSONObject().put("role", "system").put("content", sys))
         messages.put(JSONObject().put("role", "user").put("content", clean))
 
-        val tools = toolRegistry.getToolsSchemaForText(clean, includeAllTaskTools = true)
+        val tools = toolRegistry.getToolsSchemaForText(clean, includeAllTaskTools = true, forAutonomousExecution = false)
         val result = runAgentLoop(messages, tools) {}
         val created = result.toolTraces.any { it.toolName == "create_task" && it.success }
         if (!created) {
@@ -111,32 +111,54 @@ class AssistantAgent(
         task: TaskEntity,
         triggerContext: String
     ): AgentRunResult {
-        val messages = JSONArray()
-        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale("hu", "HU"))
-        messages.put(
-            JSONObject().put(
-                "role",
-                "system"
-            ).put("content", "Android Asszisztens háttérfeladat. Idő: ${fmt.format(Date())}. Végezd el a feladatot és írj rövid magyar választ.")
-        )
-        messages.put(
-            JSONObject().put("role", "user").put(
-                "content",
-                "Esemény: $triggerContext\nFeladat: ${task.actionPrompt}"
-            )
-        )
+        val cal = Calendar.getInstance()
+        val weekOfYear = cal.get(Calendar.WEEK_OF_YEAR)
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm (EEEE)", Locale("hu", "HU"))
 
-        val tools = toolRegistry.getToolsSchemaForText("${task.actionPrompt} $triggerContext", includeAllTaskTools = false)
+        // Include previous outputs of this task so recurring/non-repeating requests (e.g. weekly recipes) never repeat
+        val previousLogs = db.taskLogDao().getForTask(task.id).take(3)
+        val historyContext = if (previousLogs.isNotEmpty()) {
+            val prevFmt = SimpleDateFormat("yyyy-MM-dd", Locale("hu", "HU"))
+            buildString {
+                appendLine("\nKorábbi futások eredményei (kerüld az ismétlést):")
+                previousLogs.forEach { l ->
+                    appendLine("- ${prevFmt.format(Date(l.timestamp))}: ${l.responseText.take(350)}")
+                }
+            }
+        } else ""
+
+        val sysPrompt = buildString {
+            append("Android Asszisztens háttérfeladat-végrehajtó vagy. ")
+            append("Aktuális dátum és idő: ${fmt.format(cal.time)}, ${weekOfYear}. hét. ")
+            append("Hajtsd végre TELJESEN, maradéktalanul és részletesen a felhasználó feladatát magyarul! ")
+            append("A teljes válaszod automatikusan megjelenik értesítésben és a chatben is, ezért SOHA ne írd csak azt, hogy 'Kész', hanem írd ki a teljes, konkrét eredményt! ")
+            append("Ne használj emojikat és ne használj Markdown táblázatot — áttekinthető, tiszta felsorolást használj.")
+        }
+
+        val userPrompt = buildString {
+            appendLine("Kiváltó esemény: $triggerContext")
+            appendLine("Végrehajtandó feladat: ${task.actionPrompt}")
+            if (historyContext.isNotBlank()) append(historyContext)
+        }
+
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", sysPrompt))
+        messages.put(JSONObject().put("role", "user").put("content", userPrompt))
+
+        // Only pass data-reading tools (never create_task / send_notification!)
+        val tools = toolRegistry.getToolsSchemaForText(task.actionPrompt, includeAllTaskTools = false, forAutonomousExecution = true)
         val result = runAgentLoop(messages, tools) {}
         val now = System.currentTimeMillis()
 
-        db.taskDao().recordExecution(task.id, now, result.replyText.take(400))
+        // Store full response (up to 12,000 chars) so detailed lists are never truncated
+        val fullText = result.replyText.take(12_000)
+        db.taskDao().recordExecution(task.id, now, fullText)
         db.taskLogDao().insert(
             TaskLogEntity(
                 taskId = task.id,
                 taskTitle = task.title,
                 triggerSummary = triggerContext,
-                responseText = result.replyText,
+                responseText = fullText,
                 success = result.success,
                 timestamp = now
             )
@@ -145,23 +167,23 @@ class AssistantAgent(
         db.chatDao().insert(
             ChatMessageEntity(
                 role = "task_event",
-                content = "${task.title} — $triggerContext\n\n${result.replyText}",
+                content = "${task.title} — $triggerContext\n\n$fullText",
                 toolCallsSummary = if (result.toolTraces.isNotEmpty()) gson.toJson(result.toolTraces) else null,
                 timestamp = now
             )
         )
 
-        if (task.notifyUser && result.replyText.isNotBlank()) {
+        if (task.notifyUser && fullText.isNotBlank()) {
             NotificationHelper.showInteractiveAlert(
                 context = context,
                 title = task.title,
-                message = result.replyText,
+                message = fullText,
                 taskId = task.id,
                 showIsland = true
             )
         }
-        if (task.speakAloud && result.replyText.isNotBlank()) {
-            ttsManager.speak("${task.title}. ${result.replyText}")
+        if (task.speakAloud && fullText.isNotBlank()) {
+            ttsManager.speak("${task.title}. ${fullText.take(500)}")
         }
 
         return result
@@ -182,7 +204,7 @@ class AssistantAgent(
                 val resp = client.chatCompletion(messages, activeTools)
 
                 if (resp.toolCalls.isEmpty()) {
-                    finalReply = resp.content.ifBlank { "Kész." }
+                    finalReply = resp.content.trim()
                     break
                 }
 
@@ -223,7 +245,23 @@ class AssistantAgent(
                 }
             }
 
-            if (finalReply.isBlank()) finalReply = "Kész."
+            // Guarantee we never return empty/"Kész." — if empty after tool calls, ask once without tools for the full written answer
+            if (finalReply.isBlank() || finalReply.equals("Kész.", ignoreCase = true) || finalReply.equals("Kész", ignoreCase = true)) {
+                if (traces.isNotEmpty() || finalReply.isBlank()) {
+                    messages.put(
+                        JSONObject().put("role", "user").put(
+                            "content",
+                            "Írd le a teljes, részletes magyar választ a fenti kérésre! Ne használj emojikat."
+                        )
+                    )
+                    val fallbackResp = client.chatCompletion(messages, tools = null)
+                    if (fallbackResp.content.isNotBlank()) {
+                        finalReply = fallbackResp.content.trim()
+                    }
+                }
+            }
+
+            if (finalReply.isBlank()) finalReply = "Elvégeztem a kért műveletet."
             AgentRunResult(replyText = finalReply, toolTraces = traces, success = true)
         } catch (e: Exception) {
             AgentRunResult(replyText = "Hiba: ${e.message ?: "Ismeretlen hiba"}", toolTraces = traces, success = false)
@@ -231,8 +269,9 @@ class AssistantAgent(
     }
 
     private fun buildSystemPrompt(): String {
+        val cal = Calendar.getInstance()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm (EEE)", Locale("hu", "HU"))
-        return "Személyes Android Asszisztens vagy. Válaszolj röviden, magyarul. Idő: ${fmt.format(Date())}. Feltételes/helyalapú/időzített kérésnél hívd a create_task eszközt."
+        return "Személyes Android Asszisztens vagy. Magyarul, érthetően válaszolj, emojik nélkül. Idő: ${fmt.format(cal.time)} (${cal.get(Calendar.WEEK_OF_YEAR)}. hét). Feltételes/helyalapú/időzített kérésnél hívd a create_task eszközt."
     }
 
     companion object {
