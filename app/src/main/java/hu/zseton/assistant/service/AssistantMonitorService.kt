@@ -241,8 +241,7 @@ class AssistantMonitorService : Service() {
 
     private suspend fun runMonitoringTick() {
         val app = application as AssistantApplication
-        val enabledTasks = app.container.db.taskDao().getEnabled()
-        val backgroundTasks = enabledTasks.filter { it.triggerType != TriggerTypes.MANUAL }
+        val backgroundTasks = app.container.db.taskDao().getEnabled()
 
         if (backgroundTasks.isEmpty()) {
             _status.value = _status.value.copy(
@@ -477,10 +476,10 @@ class AssistantMonitorService : Service() {
         }
 
         suspend fun syncWithTasks(context: Context) {
-            TaskAlarmScheduler.scheduleAll(context)
             val app = context.applicationContext as AssistantApplication
-            val enabledBg = app.container.db.taskDao().getEnabled()
-                .count { it.triggerType != TriggerTypes.MANUAL }
+            app.container.db.taskDao().deleteLegacyManualTasks()
+            TaskAlarmScheduler.scheduleAll(context)
+            val enabledBg = app.container.db.taskDao().getEnabled().size
             if (enabledBg > 0) {
                 start(context)
             } else {

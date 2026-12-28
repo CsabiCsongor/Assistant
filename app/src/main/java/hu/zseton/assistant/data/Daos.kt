@@ -80,6 +80,9 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM tasks WHERE triggerType = 'MANUAL'")
+    suspend fun deleteLegacyManualTasks()
 }
 
 @Dao

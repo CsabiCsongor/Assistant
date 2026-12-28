@@ -23,7 +23,6 @@ object TriggerTypes {
     const val NOTIFICATION = "NOTIFICATION"           // incoming notification matching app/text
     const val WIFI_CONNECTED = "WIFI_CONNECTED"       // connected to specific Wi-Fi SSID
     const val BATTERY_LEVEL = "BATTERY_LEVEL"         // battery below/above threshold or charging
-    const val MANUAL = "MANUAL"                       // only triggered manually or by chat
 }
 
 @Entity(tableName = "tasks")
@@ -32,7 +31,7 @@ data class TaskEntity(
     val title: String,
     val description: String,
     val enabled: Boolean = true,
-    val triggerType: String = TriggerTypes.MANUAL,
+    val triggerType: String = TriggerTypes.LOCATION_GEOFENCE,
     val triggerConfigJson: String = "{}",
     val actionPrompt: String,
     val cooldownMinutes: Int = 60,

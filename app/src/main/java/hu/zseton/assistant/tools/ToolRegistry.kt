@@ -69,7 +69,7 @@ class ToolRegistry(
                     TriggerTypes.LOCATION_GEOFENCE, TriggerTypes.NEARBY_POI,
                     TriggerTypes.SCHEDULE_DAILY, TriggerTypes.SCHEDULE_INTERVAL,
                     TriggerTypes.SCHEDULE_ONCE, TriggerTypes.NOTIFICATION,
-                    TriggerTypes.WIFI_CONNECTED, TriggerTypes.BATTERY_LEVEL, TriggerTypes.MANUAL
+                    TriggerTypes.WIFI_CONNECTED, TriggerTypes.BATTERY_LEVEL
                 )))
                 .put("trigger_config", p("object", "place_name/radius_meters/on_enter | poi_category/radius_meters | trigger_at_iso ('yyyy-MM-dd HH:mm') | hour/minute | interval_minutes | app_contains/text_contains | ssid | below_percent"))
                 .put("action_prompt", p("string")),
@@ -269,7 +269,10 @@ class ToolRegistry(
         val title = args.optString("title").ifBlank { "Új feladat" }
         val desc = args.optString("description", "")
         val enabled = args.optBoolean("enabled", true)
-        val triggerType = args.optString("trigger_type", TriggerTypes.MANUAL).uppercase(Locale.US)
+        val triggerType = args.optString("trigger_type", "").uppercase(Locale.US)
+        if (triggerType.isBlank() || triggerType == "MANUAL") {
+            return "Hiba: konkrét automatikus kiváltó feltétel szükséges (helyszín, időpont, értesítés, Wi-Fi vagy akkumulátor)."
+        }
         val configObj = args.optJSONObject("trigger_config") ?: JSONObject()
 
         if (triggerType == TriggerTypes.LOCATION_GEOFENCE && (!configObj.has("latitude") || !configObj.has("longitude"))) {

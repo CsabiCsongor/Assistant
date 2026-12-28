@@ -76,7 +76,7 @@ fun TasksScreen(viewModel: MainViewModel) {
     var showLogsDialog by remember { mutableStateOf(false) }
     var viewingResultTask by remember { mutableStateOf<TaskEntity?>(null) }
 
-    val activeCount = tasks.count { it.enabled && it.triggerType != hu.zseton.assistant.data.TriggerTypes.MANUAL }
+    val activeCount = tasks.count { it.enabled }
 
     Column(
         modifier = Modifier

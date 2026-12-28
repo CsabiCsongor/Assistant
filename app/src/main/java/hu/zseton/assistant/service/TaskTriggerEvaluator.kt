@@ -202,7 +202,7 @@ object TaskTriggerEvaluator {
                     else -> "Akkumulátor esemény"
                 }
             }
-            else -> "Kézi futtatás"
+            else -> "Automatikus figyelés"
         }
     }
 }
