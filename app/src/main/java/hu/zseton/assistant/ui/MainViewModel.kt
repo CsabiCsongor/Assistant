@@ -103,6 +103,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTask(task: TaskEntity, enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             container.db.taskDao().setEnabled(task.id, enabled)
+            if (!enabled) hu.zseton.assistant.service.TaskAlarmScheduler.cancelTask(app, task.id)
             AssistantMonitorService.syncWithTasks(app)
             _snackbarMessage.value = if (enabled) "Aktív: ${task.title}" else "Szüneteltetve: ${task.title}"
         }
@@ -110,6 +111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteTask(task: TaskEntity) {
         viewModelScope.launch(Dispatchers.IO) {
+            hu.zseton.assistant.service.TaskAlarmScheduler.cancelTask(app, task.id)
             container.db.taskDao().deleteById(task.id)
             AssistantMonitorService.syncWithTasks(app)
         }

@@ -21,6 +21,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <!-- Voice Input -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -100,6 +102,12 @@
         <!-- Interactive Notification Actions & Direct Reply Receiver -->
         <receiver
             android:name=".service.NotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <!-- Exact Alarm Receiver for Timed Tasks -->
+        <receiver
+            android:name=".service.ScheduledTaskReceiver"
             android:enabled="true"
             android:exported="false" />
 

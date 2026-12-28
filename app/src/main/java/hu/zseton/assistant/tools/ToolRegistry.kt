@@ -45,7 +45,7 @@ class ToolRegistry(
                     TriggerTypes.SCHEDULE_ONCE, TriggerTypes.NOTIFICATION,
                     TriggerTypes.WIFI_CONNECTED, TriggerTypes.BATTERY_LEVEL, TriggerTypes.MANUAL
                 )))
-                .put("trigger_config", p("object", "place_name/radius_meters/on_enter | poi_category/radius_meters | hour/minute | interval_minutes | app_contains/text_contains | ssid | below_percent"))
+                .put("trigger_config", p("object", "place_name/radius_meters/on_enter | poi_category/radius_meters | trigger_at_iso ('yyyy-MM-dd HH:mm') | hour/minute | interval_minutes | app_contains/text_contains | ssid | below_percent"))
                 .put("action_prompt", p("string")),
                 listOf("title", "trigger_type", "action_prompt")))
             arr.put(toolDef("list_tasks", "List tasks.", JSONObject()))
@@ -243,9 +243,18 @@ class ToolRegistry(
             }
         }
 
-        if (triggerType == TriggerTypes.SCHEDULE_ONCE && configObj.has("trigger_at_iso") && !configObj.has("trigger_at_ms")) {
-            val parsed = parseIsoDateTime(configObj.optString("trigger_at_iso"))
-            if (parsed != null) configObj.put("trigger_at_ms", parsed)
+        if (triggerType == TriggerTypes.SCHEDULE_ONCE && !configObj.has("trigger_at_ms")) {
+            val iso = configObj.optString("trigger_at_iso").ifBlank { configObj.optString("time") }
+            val parsed = parseIsoDateTime(iso) ?: parseHourMinuteTodayOrTomorrow(
+                configObj.optInt("hour", -1),
+                configObj.optInt("minute", -1)
+            )
+            if (parsed != null) {
+                configObj.put("trigger_at_ms", parsed)
+                if (!configObj.has("trigger_at_iso")) {
+                    configObj.put("trigger_at_iso", SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(parsed)))
+                }
+            }
         }
 
         val entity = TaskEntity(
@@ -260,6 +269,7 @@ class ToolRegistry(
             speakAloud = args.optBoolean("speak_aloud", false)
         )
         val id = db.taskDao().insert(entity)
+        hu.zseton.assistant.service.TaskAlarmScheduler.scheduleTask(context, entity.copy(id = id))
         AssistantMonitorService.syncWithTasks(context)
 
         return JSONObject().apply {
@@ -401,15 +411,38 @@ class ToolRegistry(
     }
 
     private fun parseIsoDateTime(input: String): Long? {
+        val clean = input.trim()
+        if (clean.isBlank()) return null
+        // Support bare "HH:mm"
+        val hmMatch = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(clean)
+        if (hmMatch != null) {
+            val h = hmMatch.groupValues[1].toIntOrNull() ?: return null
+            val m = hmMatch.groupValues[2].toIntOrNull() ?: return null
+            return parseHourMinuteTodayOrTomorrow(h, m)
+        }
         val patterns = listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss")
         for (p in patterns) {
             try {
-                val d = SimpleDateFormat(p, Locale.US).parse(input.trim())
+                val d = SimpleDateFormat(p, Locale.US).parse(clean)
                 if (d != null) return d.time
             } catch (_: Exception) {
             }
         }
         return null
+    }
+
+    private fun parseHourMinuteTodayOrTomorrow(hour: Int, minute: Int): Long? {
+        if (hour !in 0..23 || minute !in 0..59) return null
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= System.currentTimeMillis() - 10_000L) {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
     }
 
     private fun toolDef(name: String, desc: String, props: JSONObject, req: List<String> = emptyList()): JSONObject {

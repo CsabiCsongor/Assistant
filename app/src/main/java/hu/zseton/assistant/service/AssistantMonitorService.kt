@@ -419,6 +419,7 @@ class AssistantMonitorService : Service() {
         }
 
         suspend fun syncWithTasks(context: Context) {
+            TaskAlarmScheduler.scheduleAll(context)
             val app = context.applicationContext as AssistantApplication
             val enabledBg = app.container.db.taskDao().getEnabled()
                 .count { it.triggerType != TriggerTypes.MANUAL }
