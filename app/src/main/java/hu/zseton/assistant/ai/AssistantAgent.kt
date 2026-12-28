@@ -138,11 +138,12 @@ class AssistantAgent(
             Sorold fel az összes jól felismerhető terméket (élelmiszer, nasi, ital, fűszer, tisztálkodási szer, tisztítószer stb.).
             Minden terméknél add meg:
             - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Chips", "Tej")
-            - "location": automatikusan válaszd ki a legmegfelelőbb termékkategóriát ezek közül: "Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb"
+            - "category": főkategória (pl. "Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb")
+            - "subcategory": logikus alkategória a főkategórián belül (pl. Nasin belül "Sós nasi" / "Édesség", Tisztálkodási szeren belül "Fürdés" / "Hajápolás" / "Szájápolás", Alapélelmiszeren belül "Köret" / "Sütés" / "Konzerv", Italon belül "Üdítő" / "Kávé és tea" / "Víz")
             - "quantity": becsült mennyiség magyarul (pl. "kb. 1,5 kg (2 csomag)", "fél flakon", "majdnem üres", "1 doboz")
             - "status": pontosan az egyik: "eleg" (van bőven, most nem kell venni), "keves" (fogytán van, érdemes venni), "elfogyott" (üres vagy utolsó adag, sürgősen kell)
             Válaszolj KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
-            Példa: [{"name":"Rizs","location":"Alapélelmiszer","quantity":"kb. 1,5 kg","status":"eleg"},{"name":"Chips","location":"Nasi","quantity":"1 bontatlan zacskó","status":"eleg"},{"name":"Tusfürdő","location":"Tisztálkodási szer","quantity":"kevés maradt","status":"keves"}]
+            Példa: [{"name":"Rizs","category":"Alapélelmiszer","subcategory":"Köret","quantity":"kb. 1,5 kg","status":"eleg"},{"name":"Chips","category":"Nasi","subcategory":"Sós nasi","quantity":"1 bontatlan zacskó","status":"eleg"},{"name":"Sampon","category":"Tisztálkodási szer","subcategory":"Hajápolás","quantity":"kevés maradt","status":"keves"}]
         """.trimIndent()
 
         val contentArr = JSONArray()
@@ -455,7 +456,11 @@ class AssistantAgent(
                     val obj = arr.optJSONObject(i) ?: continue
                     val name = obj.optString("name").trim()
                     if (name.isBlank()) continue
-                    val loc = obj.optString("location", fallbackLocation).trim().ifBlank { fallbackLocation }
+                    val cat = obj.optString("category", "").trim()
+                        .ifBlank { obj.optString("location", fallbackLocation).trim() }
+                        .ifBlank { fallbackLocation }
+                    val sub = obj.optString("subcategory", "").trim()
+                    val loc = if (sub.isNotBlank() && !cat.contains(">")) "$cat > $sub" else cat
                     val qty = obj.optString("quantity", "").trim()
                     val rawStatus = obj.optString("status", InventoryStatus.ENOUGH).trim().lowercase(Locale.getDefault())
                     val status = when {

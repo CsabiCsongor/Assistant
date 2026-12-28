@@ -77,7 +77,16 @@ fun InventoryScreen(
     var showAddDialog by remember { mutableStateOf(false) }
 
     val lowCount = items.count { it.status != InventoryStatus.ENOUGH }
-    val grouped = remember(items) { items.groupBy { it.location } }
+    // Group hierarchically: Main Category -> Subcategory -> Items
+    val grouped = remember(items) {
+        items.groupBy { item ->
+            item.location.substringBefore(">").trim().ifBlank { "Egyéb" }
+        }.mapValues { (_, catItems) ->
+            catItems.groupBy { item ->
+                if (item.location.contains(">")) item.location.substringAfter(">").trim() else ""
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -222,8 +231,9 @@ fun InventoryScreen(
                     }
                 }
             } else {
-                grouped.forEach { (location, list) ->
-                    item(key = "group_$location") {
+                grouped.forEach { (mainCategory, subGroups) ->
+                    val totalInCat = subGroups.values.sumOf { it.size }
+                    item(key = "group_$mainCategory") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = SurfaceDark,
@@ -235,27 +245,40 @@ fun InventoryScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = location,
+                                        text = mainCategory,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = TextPrimary,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = "${list.size} tétel",
+                                        text = "$totalInCat tétel",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                list.forEachIndexed { idx, item ->
-                                    InventoryItemRow(
-                                        item = item,
-                                        onCycleStatus = { viewModel.cycleInventoryStatus(item) },
-                                        onDelete = { viewModel.deleteInventoryItem(item) }
-                                    )
-                                    if (idx < list.lastIndex) {
-                                        HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                subGroups.entries.forEachIndexed { subIdx, (subCategory, list) ->
+                                    if (subCategory.isNotBlank()) {
+                                        if (subIdx > 0) Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = subCategory.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                            color = AccentCoral,
+                                            modifier = Modifier.padding(bottom = 2.dp)
+                                        )
+                                    }
+                                    list.forEachIndexed { idx, item ->
+                                        InventoryItemRow(
+                                            item = item,
+                                            onCycleStatus = { viewModel.cycleInventoryStatus(item) },
+                                            onDelete = { viewModel.deleteInventoryItem(item) }
+                                        )
+                                        if (idx < list.lastIndex) {
+                                            HorizontalDivider(color = BorderSubtle.copy(alpha = 0.5f), thickness = 0.5.dp)
+                                        }
                                     }
                                 }
                             }
