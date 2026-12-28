@@ -180,6 +180,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateInventoryItem(item: InventoryItemEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.db.inventoryDao().update(item.copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    /**
+     * Decrements or increments the first integer in an item's quantity string (e.g. "4 db" -> "3 db").
+     * If quantity reaches 0, marks item as OUT ("elfogyott").
+     */
+    fun stepInventoryQuantity(item: InventoryItemEntity, delta: Int) {
+        val regex = Regex("(\\d+)")
+        val match = regex.find(item.quantity)
+        val newQty: String
+        val newStatus: String
+        if (match != null) {
+            val current = match.groupValues[1].toIntOrNull() ?: 1
+            val next = (current + delta).coerceAtLeast(0)
+            newQty = item.quantity.replaceRange(match.range, next.toString())
+            newStatus = when {
+                next == 0 -> InventoryStatus.OUT
+                next == 1 && current > 1 -> InventoryStatus.LOW
+                next > 0 && item.status == InventoryStatus.OUT -> InventoryStatus.ENOUGH
+                else -> item.status
+            }
+        } else {
+            val next = (1 + delta).coerceAtLeast(0)
+            newQty = "$next db"
+            newStatus = if (next == 0) InventoryStatus.OUT else item.status
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            container.db.inventoryDao().update(
+                item.copy(quantity = newQty, status = newStatus, updatedAt = System.currentTimeMillis())
+            )
+        }
+    }
+
     fun stopSpeaking() {
         container.ttsManager.stop()
     }

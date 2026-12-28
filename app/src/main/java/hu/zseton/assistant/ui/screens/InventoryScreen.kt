@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +78,7 @@ fun InventoryScreen(
     val pendingDetected by viewModel.pendingDetectedItems.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<InventoryItemEntity?>(null) }
 
     val lowCount = items.count { it.status != InventoryStatus.ENOUGH }
     // Group hierarchically: Main Category -> Subcategory -> Items
@@ -275,6 +277,8 @@ fun InventoryScreen(
                                     list.forEachIndexed { idx, item ->
                                         InventoryItemRow(
                                             item = item,
+                                            onEdit = { editingItem = item },
+                                            onDecrement = { viewModel.stepInventoryQuantity(item, -1) },
                                             onCycleStatus = { viewModel.cycleInventoryStatus(item) },
                                             onDelete = { viewModel.deleteInventoryItem(item) }
                                         )
@@ -298,6 +302,88 @@ fun InventoryScreen(
             initialItems = pendingDetected!!,
             onDismiss = { viewModel.dismissPendingInventoryItems() },
             onConfirm = { approved -> viewModel.confirmPendingInventoryItems(approved) }
+        )
+    }
+
+    if (editingItem != null) {
+        val current = editingItem!!
+        var name by remember(current.id) { mutableStateOf(current.name) }
+        var qty by remember(current.id) { mutableStateOf(current.quantity) }
+        var loc by remember(current.id) { mutableStateOf(current.location) }
+        var status by remember(current.id) { mutableStateOf(current.status) }
+
+        AlertDialog(
+            onDismissRequest = { editingItem = null },
+            containerColor = SurfaceDark,
+            title = { Text("Tétel szerkesztése", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Termék neve") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = qty,
+                        onValueChange = { qty = it },
+                        label = { Text("Mennyiség (pl. 3 db)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = loc,
+                        onValueChange = { loc = it },
+                        label = { Text("Kategória (pl. Nasi > Édesség)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            InventoryStatus.ENOUGH to "Van elég",
+                            InventoryStatus.LOW to "Fogytán",
+                            InventoryStatus.OUT to "Elfogyott"
+                        ).forEach { (code, label) ->
+                            val active = status == code
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) AccentCoral else SurfaceElevated,
+                                modifier = Modifier.clickable { status = code }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) Color(0xFF140A05) else TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            viewModel.updateInventoryItem(
+                                current.copy(
+                                    name = name.trim(),
+                                    quantity = qty.trim(),
+                                    location = loc.trim().ifBlank { "Egyéb" },
+                                    status = status
+                                )
+                            )
+                            editingItem = null
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentCoral, contentColor = Color(0xFF140A05))
+                ) { Text("Mentés", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingItem = null }) { Text("Mégse", color = TextSecondary) }
+            }
         )
     }
 
@@ -371,6 +457,8 @@ fun InventoryScreen(
 @Composable
 private fun InventoryItemRow(
     item: InventoryItemEntity,
+    onEdit: () -> Unit,
+    onDecrement: () -> Unit,
     onCycleStatus: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -383,6 +471,7 @@ private fun InventoryItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onEdit() }
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -401,7 +490,22 @@ private fun InventoryItemRow(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
+        Surface(
+            shape = CircleShape,
+            color = SurfaceElevated,
+            modifier = Modifier.size(30.dp)
+        ) {
+            IconButton(onClick = onDecrement) {
+                Icon(
+                    Icons.Rounded.Remove,
+                    contentDescription = "Csökkentés",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = bg,
@@ -412,11 +516,11 @@ private fun InventoryItemRow(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = fg,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
             )
         }
-        Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+        Spacer(Modifier.width(2.dp))
+        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
             Icon(
                 Icons.Rounded.DeleteOutline,
                 contentDescription = "Törlés",
