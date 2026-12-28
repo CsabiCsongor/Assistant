@@ -145,7 +145,7 @@ class AssistantAgent(
             - "subcategory": alkategória (pl. "Sós nasi", "Édesség", "Fürdés", "Hajápolás", "Szájápolás", "Köret", "Sütés", "Üdítő", "Kávé és tea")
             - "quantity": pontos darabszám és becsült mennyiség magyarul (pl. "2 db (kb. 1 kg)", "1 flakon (kb. félig)")
             - "status": "eleg" (van bőven), "keves" (kevés/fogytán), vagy "elfogyott" (üres)
-            Válaszolj KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
+            Válaszolj röviden, hosszas gondolkodás nélkül, KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
         """.trimIndent()
 
         val contentArr = JSONArray()
@@ -156,7 +156,7 @@ class AssistantAgent(
             .put(JSONObject().put("role", "user").put("content", contentArr))
 
         return try {
-            val resp = client.chatCompletion(messages, tools = null, temperature = 0.05, maxTokens = 900)
+            val resp = client.chatCompletion(messages, tools = null, temperature = 0.05, maxTokens = 2800)
             val parsedItems = parseInventoryJson(resp.content)
             if (parsedItems.isEmpty()) {
                 emptyList<InventoryItemEntity>() to "Nem sikerült biztosan termékeket felismerni a képen. Próbálj közelebbi, világosabb fotót."
@@ -214,7 +214,7 @@ class AssistantAgent(
         messages.put(JSONObject().put("role", "user").put("content", clean))
 
         return try {
-            val resp = client.chatCompletion(messages, toolRegistry.getCreateTaskOnlySchema(), temperature = 0.1, maxTokens = 600)
+            val resp = client.chatCompletion(messages, toolRegistry.getCreateTaskOnlySchema(), temperature = 0.1, maxTokens = 1500)
             val call = resp.toolCalls.firstOrNull { it.name == "create_task" }
                 ?: return false to "Nem sikerült felismerni a kiváltó feltételt. Próbáld pontosabban megfogalmazni."
 
@@ -281,7 +281,7 @@ class AssistantAgent(
 
         // Only pass data-reading tools (never create_task / send_notification!)
         val tools = toolRegistry.getToolsSchemaForText(task.actionPrompt, includeAllTaskTools = false, forAutonomousExecution = true)
-        val result = runAgentLoop(messages, tools, onStatus = {}, maxTokens = 2200)
+        val result = runAgentLoop(messages, tools, onStatus = {}, maxTokens = 3500)
         val now = System.currentTimeMillis()
 
         // Store full response (up to 12,000 chars) so detailed lists are never truncated
@@ -327,7 +327,7 @@ class AssistantAgent(
         messages: JSONArray,
         tools: JSONArray,
         onStatus: (String) -> Unit,
-        maxTokens: Int = 1400
+        maxTokens: Int = 2400
     ): AgentRunResult {
         val traces = mutableListOf<ToolTrace>()
 
