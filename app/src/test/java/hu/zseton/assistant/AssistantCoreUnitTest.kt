@@ -179,16 +179,18 @@ class AssistantCoreUnitTest {
         val raw = """
             ```json
             [
-              {"name": "Rizs", "quantity": "kb. 1,5 kg", "status": "eleg"},
-              {"name": "Tusfürdő", "quantity": "kevés maradt", "status": "keves"},
-              {"name": "Fogkrém", "quantity": "üres", "status": "elfogyott"}
+              {"name": "Rizs", "location": "Spájz", "quantity": "kb. 1,5 kg", "status": "eleg"},
+              {"name": "Tusfürdő", "location": "Tisztálkodás", "quantity": "kevés maradt", "status": "keves"},
+              {"name": "Fogkrém", "location": "Tisztálkodás", "quantity": "üres", "status": "elfogyott"}
             ]
             ```
         """.trimIndent()
-        val parsed = hu.zseton.assistant.ai.AssistantAgent.parseInventoryJson(raw, "Spájz")
+        val parsed = hu.zseton.assistant.ai.AssistantAgent.parseInventoryJson(raw)
         assertEquals(3, parsed.size)
         assertEquals("Rizs", parsed[0].name)
+        assertEquals("Spájz", parsed[0].location)
         assertEquals("eleg", parsed[0].status)
+        assertEquals("Tisztálkodás", parsed[1].location)
         assertEquals("keves", parsed[1].status)
         assertEquals("elfogyott", parsed[2].status)
     }

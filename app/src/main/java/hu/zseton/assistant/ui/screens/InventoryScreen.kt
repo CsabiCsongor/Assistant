@@ -68,13 +68,12 @@ private val INVENTORY_LOCATIONS = listOf("Spájz", "Hűtő", "Tisztálkodás", "
 @Composable
 fun InventoryScreen(
     viewModel: MainViewModel,
-    onTakeInventoryPhoto: (location: String) -> Unit,
-    onPickInventoryGallery: (location: String) -> Unit
+    onTakeInventoryPhoto: () -> Unit,
+    onPickInventoryGallery: () -> Unit
 ) {
     val items by viewModel.inventoryItems.collectAsState()
     val isAnalyzing by viewModel.isAnalyzingPhoto.collectAsState()
 
-    var selectedLocation by remember { mutableStateOf("Spájz") }
     var showAddDialog by remember { mutableStateOf(false) }
 
     val lowCount = items.count { it.status != InventoryStatus.ENOUGH }
@@ -138,37 +137,6 @@ fun InventoryScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(
-                            text = "Helyszín kiválasztása",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            INVENTORY_LOCATIONS.forEach { loc ->
-                                val active = loc == selectedLocation
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (active) AccentCoral else SurfaceElevated,
-                                    modifier = Modifier.clickable { selectedLocation = loc }
-                                ) {
-                                    Text(
-                                        text = loc,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (active) Color(0xFF140A05) else TextPrimary,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                                    )
-                                }
-                            }
-                        }
-
                         if (isAnalyzing) {
                             Row(
                                 modifier = Modifier
@@ -184,7 +152,7 @@ fun InventoryScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = "Fotó elemzése ($selectedLocation)...",
+                                    text = "Fotó elemzése és kategorizálása...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = AccentCoral,
                                     fontWeight = FontWeight.Medium
@@ -196,7 +164,7 @@ fun InventoryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Button(
-                                    onClick = { onTakeInventoryPhoto(selectedLocation) },
+                                    onClick = onTakeInventoryPhoto,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = AccentCoral,
@@ -211,7 +179,7 @@ fun InventoryScreen(
                                     Text("Fotózás", fontWeight = FontWeight.Bold)
                                 }
                                 Button(
-                                    onClick = { onPickInventoryGallery(selectedLocation) },
+                                    onClick = onPickInventoryGallery,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = SurfaceElevated,
@@ -229,7 +197,7 @@ fun InventoryScreen(
                         }
 
                         Text(
-                            text = "Amit itt lefotózol, azzal az Asszisztens automatikusan számol a bevásárlólistáknál — amiből van elég itthon, azt kihagyja, ami fogytán van, azt jelzi.",
+                            text = "Fotózz le bármit otthon — automatikusan felismeri, kategorizálja, és figyelembe veszi a bevásárlólistáknál.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
                             lineHeight = 19.sp
@@ -308,7 +276,7 @@ fun InventoryScreen(
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             containerColor = SurfaceDark,
-            title = { Text("Tétel hozzáadása ($selectedLocation)", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text("Tétel hozzáadása", color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -353,7 +321,7 @@ fun InventoryScreen(
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
-                            viewModel.addManualInventoryItem(selectedLocation, name, qty, status)
+                            viewModel.addManualInventoryItem("Egyéb", name, qty, status)
                             showAddDialog = false
                         }
                     },

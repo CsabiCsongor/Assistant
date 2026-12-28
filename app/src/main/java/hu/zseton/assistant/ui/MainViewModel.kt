@@ -112,7 +112,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- HOME INVENTORY (PHOTO VISION) ----
 
-    fun analyzeInventoryPhotoUri(location: String, uri: Uri) {
+    fun analyzeInventoryPhotoUri(uri: Uri) {
         if (_isAnalyzingPhoto.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isAnalyzingPhoto.value = true
@@ -122,7 +122,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _snackbarMessage.value = "Nem sikerült beolvasni a fotót."
                     return@launch
                 }
-                val (_, summary) = container.agent.analyzeInventoryPhoto(location, dataUrl)
+                val (_, summary) = container.agent.analyzeInventoryPhoto(dataUrl)
                 _snackbarMessage.value = summary
             } finally {
                 _isAnalyzingPhoto.value = false

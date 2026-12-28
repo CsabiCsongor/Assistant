@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
             if (pendingPhotoTarget == "chat") {
                 viewModel.sendChatPhoto(uri, pendingChatCaption)
             } else {
-                viewModel.analyzeInventoryPhotoUri(pendingInventoryLocation, uri)
+                viewModel.analyzeInventoryPhotoUri(uri)
             }
         }
     }
@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            viewModel.analyzeInventoryPhotoUri(pendingInventoryLocation, uri)
+            viewModel.analyzeInventoryPhotoUri(uri)
         }
     }
 
@@ -201,11 +201,8 @@ class MainActivity : ComponentActivity() {
                             1 -> TasksScreen(viewModel = viewModel)
                             2 -> InventoryScreen(
                                 viewModel = viewModel,
-                                onTakeInventoryPhoto = { loc -> startCameraForInventory(loc) },
-                                onPickInventoryGallery = { loc ->
-                                    pendingInventoryLocation = loc
-                                    pickGalleryLauncher.launch("image/*")
-                                }
+                                onTakeInventoryPhoto = { startCameraForInventory() },
+                                onPickInventoryGallery = { pickGalleryLauncher.launch("image/*") }
                             )
                             3 -> SettingsScreen(
                                 viewModel = viewModel,
@@ -257,9 +254,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startCameraForInventory(location: String) {
+    private fun startCameraForInventory() {
         pendingPhotoTarget = "inventory"
-        pendingInventoryLocation = location
         requestOrLaunchCamera()
     }
 

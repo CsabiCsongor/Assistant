@@ -131,19 +131,18 @@ class AssistantAgent(
      * and upserts recognized items + quantities + enough/low/out status into Room inventory DB.
      */
     suspend fun analyzeInventoryPhoto(
-        location: String,
         imageDataUrl: String
     ): Pair<Boolean, String> {
-        val loc = location.trim().ifBlank { "Spájz" }
         val prompt = """
-            Elemezd ezt a fotót az otthoni készlethez (helyszín/kategória: $loc).
+            Elemezd ezt a fotót az otthoni készlethez.
             Sorold fel az összes jól felismerhető terméket (élelmiszer, fűszer, ital, tisztálkodási szer, tisztítószer stb.).
-            Minden terméknél becsüld meg:
-            - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Fogkrém", "Étolaj")
+            Minden terméknél add meg:
+            - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Fogkrém", "Tej")
+            - "location": automatikusan válaszd ki a legmegfelelőbb kategóriát ezek közül: "Spájz", "Hűtő", "Tisztálkodás", "Tisztítószerek", "Egyéb"
             - "quantity": becsült mennyiség magyarul (pl. "kb. 1,5 kg (2 csomag)", "fél flakon", "majdnem üres", "1 doboz")
             - "status": pontosan az egyik: "eleg" (van bőven, most nem kell venni), "keves" (fogytán van, érdemes venni), "elfogyott" (üres vagy utolsó adag, sürgősen kell)
             Válaszolj KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
-            Példa: [{"name":"Rizs","quantity":"kb. 1,5 kg","status":"eleg"}]
+            Példa: [{"name":"Rizs","location":"Spájz","quantity":"kb. 1,5 kg","status":"eleg"}]
         """.trimIndent()
 
         val contentArr = JSONArray()
@@ -155,15 +154,13 @@ class AssistantAgent(
 
         return try {
             val resp = client.chatCompletion(messages, tools = null, temperature = 0.1)
-            val parsedItems = parseInventoryJson(resp.content, loc)
+            val parsedItems = parseInventoryJson(resp.content)
             if (parsedItems.isEmpty()) {
                 return false to "Nem sikerült termékeket felismerni a képen. Próbálj közelebbi, élesebb fotót!"
             }
 
-            val existing = db.inventoryDao().getByLocation(loc)
+            val existing = db.inventoryDao().getAll()
             val now = System.currentTimeMillis()
-            var added = 0
-            var updated = 0
 
             for (item in parsedItems) {
                 val norm = PhoneNotesHelper.normalize(item.name)
@@ -171,21 +168,20 @@ class AssistantAgent(
                 if (match != null) {
                     db.inventoryDao().update(
                         match.copy(
+                            location = item.location,
                             quantity = item.quantity,
                             status = item.status,
                             updatedAt = now
                         )
                     )
-                    updated++
                 } else {
                     db.inventoryDao().insert(item.copy(updatedAt = now))
-                    added++
                 }
             }
 
             val lowCount = parsedItems.count { it.status != InventoryStatus.ENOUGH }
             val summary = buildString {
-                append("${parsedItems.size} termék mentve ($loc)")
+                append("${parsedItems.size} termék felismerve és kategorizálva")
                 if (lowCount > 0) append(" · $lowCount fogytán/elfogyott")
             }
             true to summary
@@ -441,7 +437,7 @@ class AssistantAgent(
     }
 
     companion object {
-        fun parseInventoryJson(raw: String, location: String): List<InventoryItemEntity> {
+        fun parseInventoryJson(raw: String, fallbackLocation: String = "Egyéb"): List<InventoryItemEntity> {
             val cleaned = raw.trim()
                 .removePrefix("```json")
                 .removePrefix("```")
@@ -459,6 +455,7 @@ class AssistantAgent(
                     val obj = arr.optJSONObject(i) ?: continue
                     val name = obj.optString("name").trim()
                     if (name.isBlank()) continue
+                    val loc = obj.optString("location", fallbackLocation).trim().ifBlank { fallbackLocation }
                     val qty = obj.optString("quantity", "").trim()
                     val rawStatus = obj.optString("status", InventoryStatus.ENOUGH).trim().lowercase(Locale.getDefault())
                     val status = when {
@@ -468,7 +465,7 @@ class AssistantAgent(
                     }
                     out.add(
                         InventoryItemEntity(
-                            location = location,
+                            location = loc,
                             name = name,
                             quantity = qty,
                             status = status
