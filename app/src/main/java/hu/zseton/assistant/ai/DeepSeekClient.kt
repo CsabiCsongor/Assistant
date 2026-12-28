@@ -38,7 +38,8 @@ class AssistantAiClient {
     suspend fun chatCompletion(
         messages: JSONArray,
         tools: JSONArray? = null,
-        temperature: Double = 0.25
+        temperature: Double = 0.25,
+        maxTokens: Int? = 1400
     ): LlmResponse = withContext(Dispatchers.IO) {
         val url = "${InternalAiConfig.BASE_URL.trimEnd('/')}/chat/completions"
 
@@ -46,6 +47,9 @@ class AssistantAiClient {
             put("model", InternalAiConfig.MODEL)
             put("messages", messages)
             put("temperature", temperature)
+            if (maxTokens != null && maxTokens > 0) {
+                put("max_tokens", maxTokens)
+            }
             if (tools != null && tools.length() > 0) {
                 put("tools", tools)
                 put("tool_choice", "auto")

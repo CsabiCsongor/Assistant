@@ -156,7 +156,7 @@ class AssistantAgent(
             .put(JSONObject().put("role", "user").put("content", contentArr))
 
         return try {
-            val resp = client.chatCompletion(messages, tools = null, temperature = 0.05)
+            val resp = client.chatCompletion(messages, tools = null, temperature = 0.05, maxTokens = 900)
             val parsedItems = parseInventoryJson(resp.content)
             if (parsedItems.isEmpty()) {
                 emptyList<InventoryItemEntity>() to "Nem sikerült biztosan termékeket felismerni a képen. Próbálj közelebbi, világosabb fotót."
@@ -214,7 +214,7 @@ class AssistantAgent(
         messages.put(JSONObject().put("role", "user").put("content", clean))
 
         return try {
-            val resp = client.chatCompletion(messages, toolRegistry.getCreateTaskOnlySchema(), temperature = 0.1)
+            val resp = client.chatCompletion(messages, toolRegistry.getCreateTaskOnlySchema(), temperature = 0.1, maxTokens = 600)
             val call = resp.toolCalls.firstOrNull { it.name == "create_task" }
                 ?: return false to "Nem sikerült felismerni a kiváltó feltételt. Próbáld pontosabban megfogalmazni."
 
@@ -281,7 +281,7 @@ class AssistantAgent(
 
         // Only pass data-reading tools (never create_task / send_notification!)
         val tools = toolRegistry.getToolsSchemaForText(task.actionPrompt, includeAllTaskTools = false, forAutonomousExecution = true)
-        val result = runAgentLoop(messages, tools) {}
+        val result = runAgentLoop(messages, tools, onStatus = {}, maxTokens = 2200)
         val now = System.currentTimeMillis()
 
         // Store full response (up to 12,000 chars) so detailed lists are never truncated
@@ -326,7 +326,8 @@ class AssistantAgent(
     private suspend fun runAgentLoop(
         messages: JSONArray,
         tools: JSONArray,
-        onStatus: (String) -> Unit
+        onStatus: (String) -> Unit,
+        maxTokens: Int = 1400
     ): AgentRunResult {
         val traces = mutableListOf<ToolTrace>()
 
@@ -335,7 +336,7 @@ class AssistantAgent(
             val activeTools = if (tools.length() > 0) tools else null
             for (step in 1..6) {
                 onStatus(if (step == 1) "Gondolkodom..." else "Feldolgozás...")
-                val resp = client.chatCompletion(messages, activeTools)
+                val resp = client.chatCompletion(messages, activeTools, maxTokens = maxTokens)
 
                 if (resp.toolCalls.isEmpty()) {
                     finalReply = resp.content.trim()
@@ -388,7 +389,7 @@ class AssistantAgent(
                             "Írd le a teljes, részletes magyar választ a fenti kérésre! Ne használj emojikat."
                         )
                     )
-                    val fallbackResp = client.chatCompletion(messages, tools = null)
+                    val fallbackResp = client.chatCompletion(messages, tools = null, maxTokens = maxTokens)
                     if (fallbackResp.content.isNotBlank()) {
                         finalReply = fallbackResp.content.trim()
                     }
