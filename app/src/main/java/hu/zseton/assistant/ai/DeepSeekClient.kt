@@ -2,6 +2,7 @@ package hu.zseton.assistant.ai
 
 import hu.zseton.assistant.data.InternalAiConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -32,6 +33,7 @@ class AssistantAiClient {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val retryableCodes = setOf(404, 429, 500, 502, 503, 504)
 
     suspend fun chatCompletion(
         messages: JSONArray,
@@ -50,50 +52,71 @@ class AssistantAiClient {
             }
         }
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("Authorization", "Bearer ${InternalAiConfig.API_KEY}")
-            .addHeader("Content-Type", "application/json")
-            .post(bodyJson.toString().toRequestBody(jsonMediaType))
-            .build()
+        val payloadStr = bodyJson.toString()
+        var lastError: Exception? = null
 
-        httpClient.newCall(request).execute().use { response ->
-            val rawBody = response.body?.string() ?: ""
-            if (!response.isSuccessful) {
-                throw IOException("Kapcsolati hiba (HTTP ${response.code}). Próbáld újra később.")
-            }
+        for (attempt in 1..3) {
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .addHeader("Authorization", "Bearer ${InternalAiConfig.API_KEY}")
+                    .addHeader("Content-Type", "application/json")
+                    .post(payloadStr.toRequestBody(jsonMediaType))
+                    .build()
 
-            val root = JSONObject(rawBody)
-            val choices = root.optJSONArray("choices")
-            if (choices == null || choices.length() == 0) {
-                throw IOException("Üres válasz érkezett a szervertől.")
-            }
+                httpClient.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string() ?: ""
+                    if (!response.isSuccessful) {
+                        val err = IOException("Kapcsolati hiba (HTTP ${response.code}). Próbáld újra később.")
+                        if (response.code in retryableCodes && attempt < 3) {
+                            lastError = err
+                        } else {
+                            throw err
+                        }
+                    } else {
+                        val root = JSONObject(rawBody)
+                        val choices = root.optJSONArray("choices")
+                        if (choices == null || choices.length() == 0) {
+                            throw IOException("Üres válasz érkezett a szervertől.")
+                        }
 
-            val first = choices.getJSONObject(0)
-            val message = first.getJSONObject("message")
-            val content = if (message.isNull("content")) "" else message.optString("content", "")
+                        val first = choices.getJSONObject(0)
+                        val message = first.getJSONObject("message")
+                        val content = if (message.isNull("content")) "" else message.optString("content", "")
 
-            val toolCallsList = mutableListOf<LlmToolCall>()
-            val rawCalls = message.optJSONArray("tool_calls")
-            if (rawCalls != null) {
-                for (i in 0 until rawCalls.length()) {
-                    val callObj = rawCalls.getJSONObject(i)
-                    val fnObj = callObj.getJSONObject("function")
-                    toolCallsList.add(
-                        LlmToolCall(
-                            id = callObj.optString("id", "call_$i"),
-                            name = fnObj.getString("name"),
-                            argumentsJson = fnObj.optString("arguments", "{}")
+                        val toolCallsList = mutableListOf<LlmToolCall>()
+                        val rawCalls = message.optJSONArray("tool_calls")
+                        if (rawCalls != null) {
+                            for (i in 0 until rawCalls.length()) {
+                                val callObj = rawCalls.getJSONObject(i)
+                                val fnObj = callObj.getJSONObject("function")
+                                toolCallsList.add(
+                                    LlmToolCall(
+                                        id = callObj.optString("id", "call_$i"),
+                                        name = fnObj.getString("name"),
+                                        argumentsJson = fnObj.optString("arguments", "{}")
+                                    )
+                                )
+                            }
+                        }
+
+                        return@withContext LlmResponse(
+                            content = content,
+                            toolCalls = toolCallsList,
+                            finishReason = first.optString("finish_reason", "stop")
                         )
-                    )
+                    }
                 }
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt >= 3) throw e
             }
 
-            LlmResponse(
-                content = content,
-                toolCalls = toolCallsList,
-                finishReason = first.optString("finish_reason", "stop")
-            )
+            if (attempt < 3) {
+                delay(attempt * 1200L)
+            }
         }
+
+        throw lastError ?: IOException("Kapcsolati hiba. Próbáld újra később.")
     }
 }
