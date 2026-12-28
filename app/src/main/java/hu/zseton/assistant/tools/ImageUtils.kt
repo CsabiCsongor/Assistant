@@ -20,8 +20,8 @@ object ImageUtils {
     suspend fun uriToBase64DataUrl(
         context: Context,
         uri: Uri,
-        maxDimensionPx: Int = 1600,
-        jpegQuality: Int = 88
+        maxDimensionPx: Int = 1280,
+        jpegQuality: Int = 82
     ): String? = withContext(Dispatchers.IO) {
         try {
             // 1. Probe dimensions without decoding full bitmap into RAM

@@ -134,18 +134,15 @@ class AssistantAgent(
         imageDataUrl: String
     ): Pair<List<InventoryItemEntity>, String?> {
         val prompt = """
-            Elemezd nagyon pontosan ezt a fotót az otthoni készlethez.
-            SZIGORÚ SZABÁLYOK A PONTOSSÁGHOZ:
-            1. KIZÁRÓLAG olyan termékeket sorolj fel, amelyeket BIZTOSAN és egyértelműen látsz a képen! NE találgass és NE találj ki termékeket!
-            2. Olvasd el a csomagolások feliratait, márkaneveit és kiszerelését (pl. "500 ml", "1 kg", "250 g"), és pontosan számold meg, hány darab látható belőle (pl. "2 db (2x500 ml)", "1 db, kb. félig").
-            3. Ha egy termék nem egyértelmű, inkább írd bele zárójelbe, hogy "(bizonytalan)" vagy hagyd ki.
+            Nézd meg a fotót, és sorold fel a rajta látható termékeket az otthoni készlethez.
+            Olvasd el a csomagolások feliratait és számold meg a darabszámot (pl. "2 db (500 ml)", "1 csomag", "fél flakon").
             Minden terméknél add meg:
-            - "name": pontos magyar terméknév (ha látszik a márka vagy típus, röviden add meg, pl. "Head & Shoulders sampon", "Jázmin rizs")
+            - "name": magyar terméknév
             - "category": főkategória ("Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb")
-            - "subcategory": alkategória (pl. "Sós nasi", "Édesség", "Fürdés", "Hajápolás", "Szájápolás", "Köret", "Sütés", "Üdítő", "Kávé és tea")
-            - "quantity": pontos darabszám és becsült mennyiség magyarul (pl. "2 db (kb. 1 kg)", "1 flakon (kb. félig)")
-            - "status": "eleg" (van bőven), "keves" (kevés/fogytán), vagy "elfogyott" (üres)
-            Válaszolj röviden, hosszas gondolkodás nélkül, KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
+            - "subcategory": alkategória (pl. "Sós nasi", "Édesség", "Fürdés", "Hajápolás", "Szájápolás", "Köret", "Sütés", "Üdítő")
+            - "quantity": darabszám és becsült mennyiség (pl. "2 db", "kb. 1 kg", "fél flakon")
+            - "status": "eleg" (van bőven), "keves" (fogytán), vagy "elfogyott" (üres)
+            Válaszolj KIZÁRÓLAG érvényes JSON tömbbel! Példa: [{"name":"Rizs","category":"Alapélelmiszer","subcategory":"Köret","quantity":"1 kg","status":"eleg"}]
         """.trimIndent()
 
         val contentArr = JSONArray()
@@ -156,10 +153,16 @@ class AssistantAgent(
             .put(JSONObject().put("role", "user").put("content", contentArr))
 
         return try {
-            val resp = client.chatCompletion(messages, tools = null, temperature = 0.05, maxTokens = 2800)
+            val resp = client.chatCompletion(messages, tools = null, temperature = 0.1, maxTokens = null)
             val parsedItems = parseInventoryJson(resp.content)
             if (parsedItems.isEmpty()) {
-                emptyList<InventoryItemEntity>() to "Nem sikerült biztosan termékeket felismerni a képen. Próbálj közelebbi, világosabb fotót."
+                val preview = resp.content.trim().take(120)
+                val msg = if (preview.isBlank()) {
+                    "Üres válasz érkezett a képelemzéstől. Próbáld újra!"
+                } else {
+                    "Nem sikerült listát kinyerni a képből ($preview)"
+                }
+                emptyList<InventoryItemEntity>() to msg
             } else {
                 parsedItems to null
             }
@@ -457,40 +460,54 @@ class AssistantAgent(
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
+            val out = mutableListOf<InventoryItemEntity>()
             val startIdx = cleaned.indexOf('[')
             val endIdx = cleaned.lastIndexOf(']')
-            if (startIdx < 0 || endIdx <= startIdx) return emptyList()
-            val jsonSlice = cleaned.substring(startIdx, endIdx + 1)
-
-            val out = mutableListOf<InventoryItemEntity>()
-            try {
-                val arr = JSONArray(jsonSlice)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val name = obj.optString("name").trim()
-                    if (name.isBlank()) continue
-                    val cat = obj.optString("category", "").trim()
-                        .ifBlank { obj.optString("location", fallbackLocation).trim() }
-                        .ifBlank { fallbackLocation }
-                    val sub = obj.optString("subcategory", "").trim()
-                    val loc = if (sub.isNotBlank() && !cat.contains(">")) "$cat > $sub" else cat
-                    val qty = obj.optString("quantity", "").trim()
-                    val rawStatus = obj.optString("status", InventoryStatus.ENOUGH).trim().lowercase(Locale.getDefault())
-                    val status = when {
-                        rawStatus.contains("elfogy") || rawStatus == "out" -> InventoryStatus.OUT
-                        rawStatus.contains("keves") || rawStatus.contains("kevés") || rawStatus.contains("fogy") || rawStatus == "low" -> InventoryStatus.LOW
-                        else -> InventoryStatus.ENOUGH
-                    }
-                    out.add(
-                        InventoryItemEntity(
-                            location = loc,
-                            name = name,
-                            quantity = qty,
-                            status = status
+            if (startIdx >= 0 && endIdx > startIdx) {
+                val jsonSlice = cleaned.substring(startIdx, endIdx + 1)
+                try {
+                    val arr = JSONArray(jsonSlice)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val name = obj.optString("name").trim()
+                        if (name.isBlank()) continue
+                        val cat = obj.optString("category", "").trim()
+                            .ifBlank { obj.optString("location", fallbackLocation).trim() }
+                            .ifBlank { fallbackLocation }
+                        val sub = obj.optString("subcategory", "").trim()
+                        val loc = if (sub.isNotBlank() && !cat.contains(">")) "$cat > $sub" else cat
+                        val qty = obj.optString("quantity", "").trim()
+                        val rawStatus = obj.optString("status", InventoryStatus.ENOUGH).trim().lowercase(Locale.getDefault())
+                        val status = when {
+                            rawStatus.contains("elfogy") || rawStatus == "out" -> InventoryStatus.OUT
+                            rawStatus.contains("keves") || rawStatus.contains("kevés") || rawStatus.contains("fogy") || rawStatus == "low" -> InventoryStatus.LOW
+                            else -> InventoryStatus.ENOUGH
+                        }
+                        out.add(
+                            InventoryItemEntity(
+                                location = loc,
+                                name = name,
+                                quantity = qty,
+                                status = status
+                            )
                         )
-                    )
+                    }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
+            }
+            // Fallback: parse plain bullet lines if model replied in text instead of JSON
+            if (out.isEmpty() && cleaned.isNotBlank()) {
+                cleaned.lines().forEach { line ->
+                    val stripped = line.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim()
+                    if (stripped.length in 2..80 && !stripped.startsWith("{") && !stripped.startsWith("]") && !stripped.startsWith("[")) {
+                        val parts = stripped.split(":", "–", "-", limit = 2)
+                        val name = parts[0].replace("**", "").trim()
+                        val qty = if (parts.size > 1) parts[1].replace("**", "").trim() else "1 db"
+                        if (name.length >= 2) {
+                            out.add(InventoryItemEntity(location = fallbackLocation, name = name, quantity = qty, status = InventoryStatus.ENOUGH))
+                        }
+                    }
+                }
             }
             return out
         }
