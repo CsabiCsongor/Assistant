@@ -1,6 +1,5 @@
 package hu.zseton.assistant.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,14 +45,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import hu.zseton.assistant.data.TaskEntity
 import hu.zseton.assistant.service.TaskTriggerEvaluator
 import hu.zseton.assistant.ui.MainViewModel
-import hu.zseton.assistant.ui.theme.AccentPrimary
+import hu.zseton.assistant.ui.theme.AccentCoral
 import hu.zseton.assistant.ui.theme.BgDark
-import hu.zseton.assistant.ui.theme.BorderSubtle
 import hu.zseton.assistant.ui.theme.StatusGreen
 import hu.zseton.assistant.ui.theme.StatusRose
 import hu.zseton.assistant.ui.theme.SurfaceDark
@@ -82,28 +81,30 @@ fun TasksScreen(viewModel: MainViewModel) {
             .fillMaxSize()
             .background(BgDark)
     ) {
-        // Minimal Header
+        // Editorial Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 22.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Feladatok",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
                     color = TextPrimary
                 )
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(if (monitorStatus.running) StatusGreen else TextSecondary)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text = if (activeCount > 0) "$activeCount aktív figyelés" else "Nincs aktív figyelés",
                         style = MaterialTheme.typography.bodySmall,
@@ -111,34 +112,33 @@ fun TasksScreen(viewModel: MainViewModel) {
                     )
                 }
             }
-            IconButton(onClick = { showLogsDialog = true }) {
-                Icon(Icons.Rounded.History, contentDescription = "Napló", tint = TextSecondary)
+            Surface(
+                shape = CircleShape,
+                color = SurfaceDark,
+                modifier = Modifier.size(40.dp)
+            ) {
+                IconButton(onClick = { showLogsDialog = true }) {
+                    Icon(Icons.Rounded.History, contentDescription = "Napló", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                }
             }
         }
-        HorizontalDivider(color = BorderSubtle, thickness = 0.5.dp)
 
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Simple Prompt-Only Task Creator
+            // Prompt Creator Card
             item {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = SurfaceDark,
-                    border = BorderStroke(1.dp, BorderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "Új feladat prompt",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TextPrimary
-                        )
                         OutlinedTextField(
                             value = promptInput,
                             onValueChange = { promptInput = it },
@@ -150,10 +150,10 @@ fun TasksScreen(viewModel: MainViewModel) {
                             },
                             minLines = 2,
                             maxLines = 4,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = TextSecondary,
-                                unfocusedBorderColor = BorderSubtle,
+                                focusedBorderColor = AccentCoral.copy(alpha = 0.7f),
+                                unfocusedBorderColor = Color.Transparent,
                                 focusedContainerColor = BgDark,
                                 unfocusedContainerColor = BgDark,
                                 focusedTextColor = TextPrimary,
@@ -169,23 +169,25 @@ fun TasksScreen(viewModel: MainViewModel) {
                                 }
                             },
                             enabled = promptInput.isNotBlank() && !isCreating,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentPrimary,
-                                contentColor = BgDark
+                                containerColor = AccentCoral,
+                                contentColor = Color(0xFF140A05)
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
                         ) {
                             if (isCreating) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = BgDark
+                                    color = Color(0xFF140A05)
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("Feldolgozás...")
+                                Text("Mentés...", fontWeight = FontWeight.SemiBold)
                             } else {
-                                Text("Feladat hozzáadása", fontWeight = FontWeight.SemiBold)
+                                Text("Hozzáadás", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -197,11 +199,11 @@ fun TasksScreen(viewModel: MainViewModel) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 28.dp),
+                            .padding(vertical = 36.dp, horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Írj be fent egy promptot — az Asszisztens automatikusan beállítja és figyeli.",
+                            text = "Még nincs aktív feladatod. Írj be egy feltételt fent, és automatikusan figyelem a háttérben.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
                         )
@@ -210,12 +212,14 @@ fun TasksScreen(viewModel: MainViewModel) {
             }
 
             items(tasks, key = { it.id }) { task ->
-                CleanTaskCard(
+                TaskCardItem(
                     task = task,
                     onToggle = { viewModel.toggleTask(task, it) },
                     onDelete = { viewModel.deleteTask(task) }
                 )
             }
+
+            item { Spacer(Modifier.height(16.dp)) }
         }
     }
 
@@ -223,10 +227,10 @@ fun TasksScreen(viewModel: MainViewModel) {
         AlertDialog(
             onDismissRequest = { showLogsDialog = false },
             containerColor = SurfaceDark,
-            title = { Text("Futási napló", color = TextPrimary) },
+            title = { Text("Futási napló", color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 if (logs.isEmpty()) {
-                    Text("Még nem futott le feladat.", color = TextSecondary)
+                    Text("Még nem futott le automatikus feladat.", color = TextSecondary)
                 } else {
                     Column(
                         modifier = Modifier
@@ -237,15 +241,15 @@ fun TasksScreen(viewModel: MainViewModel) {
                         val fmt = SimpleDateFormat("MM.dd HH:mm", Locale("hu", "HU"))
                         logs.take(20).forEach { log ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = SurfaceElevated,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
+                                Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
                                         text = "${log.taskTitle} · ${fmt.format(Date(log.timestamp))}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = TextPrimary,
+                                        color = AccentCoral,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(log.triggerSummary, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
@@ -270,7 +274,7 @@ fun TasksScreen(viewModel: MainViewModel) {
 }
 
 @Composable
-private fun CleanTaskCard(
+private fun TaskCardItem(
     task: TaskEntity,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit
@@ -280,19 +284,22 @@ private fun CleanTaskCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(22.dp),
         color = SurfaceDark,
-        border = BorderStroke(
-            1.dp,
-            if (task.enabled) StatusGreen.copy(alpha = 0.45f) else BorderSubtle
-        ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (task.enabled) StatusGreen else TextSecondary.copy(alpha = 0.4f))
+                )
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = task.title,
@@ -300,20 +307,20 @@ private fun CleanTaskCard(
                         fontWeight = FontWeight.SemiBold,
                         color = if (task.enabled) TextPrimary else TextSecondary
                     )
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = triggerSummary,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (task.enabled) StatusGreen else TextSecondary
+                        color = if (task.enabled) AccentCoral else TextSecondary
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = task.enabled,
                     onCheckedChange = onToggle,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = BgDark,
-                        checkedTrackColor = StatusGreen,
+                        checkedThumbColor = Color(0xFF140A05),
+                        checkedTrackColor = AccentCoral,
                         uncheckedThumbColor = TextSecondary,
                         uncheckedTrackColor = SurfaceElevated
                     )
@@ -322,11 +329,12 @@ private fun CleanTaskCard(
 
             val promptText = task.description.ifBlank { task.actionPrompt }
             if (promptText.isNotBlank() && promptText != task.title) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = promptText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    lineHeight = 19.sp
                 )
             }
 
@@ -336,25 +344,31 @@ private fun CleanTaskCard(
                     SimpleDateFormat("MM.dd HH:mm", Locale("hu", "HU")).format(Date(it))
                 } ?: ""
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = BgDark,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Utolsó futás ($lastTime)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                        Spacer(Modifier.height(2.dp))
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("Utolsó értesítés ($lastTime)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Spacer(Modifier.height(3.dp))
                         Text(task.lastResult, style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 3)
                     }
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.End
             ) {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Törlés", tint = TextSecondary)
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Törlés",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }

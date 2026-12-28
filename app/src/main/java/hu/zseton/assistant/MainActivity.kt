@@ -1,6 +1,8 @@
 package hu.zseton.assistant
 
 import android.Manifest
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -76,6 +78,18 @@ class MainActivity : ComponentActivity() {
         viewModel.syncMonitorService()
     }
 
+    private val googleAccountPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            if (!email.isNullOrBlank()) {
+                viewModel.updateSettings { it.copy(googleEmail = email) }
+                viewModel.showMessage("Google fiók kiválasztva: $email")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
@@ -146,6 +160,7 @@ class MainActivity : ComponentActivity() {
                             1 -> TasksScreen(viewModel = viewModel)
                             2 -> SettingsScreen(
                                 viewModel = viewModel,
+                                onPickGoogleAccount = { pickGoogleAccount() },
                                 onRequestStandardPermissions = { requestStandardPermissions() },
                                 onRequestBackgroundLocation = { requestBackgroundLocation() }
                             )
@@ -190,6 +205,23 @@ class MainActivity : ComponentActivity() {
                     toggleVoiceRecognition()
                 }
             }
+        }
+    }
+
+    private fun pickGoogleAccount() {
+        try {
+            val intent = AccountManager.newChooseAccountIntent(
+                null,
+                null,
+                arrayOf("com.google"),
+                null,
+                null,
+                null,
+                null
+            )
+            googleAccountPickerLauncher.launch(intent)
+        } catch (_: Exception) {
+            viewModel.showMessage("Nem található Google fiók a készüléken.")
         }
     }
 

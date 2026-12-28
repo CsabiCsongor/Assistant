@@ -1,7 +1,6 @@
 package hu.zseton.assistant.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,14 +22,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,9 +57,9 @@ import hu.zseton.assistant.ai.AssistantAgent
 import hu.zseton.assistant.data.ChatMessageEntity
 import hu.zseton.assistant.data.ToolTrace
 import hu.zseton.assistant.ui.MainViewModel
-import hu.zseton.assistant.ui.theme.AccentPrimary
+import hu.zseton.assistant.ui.theme.AccentCoral
+import hu.zseton.assistant.ui.theme.AccentCoralSoft
 import hu.zseton.assistant.ui.theme.BgDark
-import hu.zseton.assistant.ui.theme.BorderSubtle
 import hu.zseton.assistant.ui.theme.StatusGreen
 import hu.zseton.assistant.ui.theme.StatusRose
 import hu.zseton.assistant.ui.theme.SurfaceDark
@@ -96,44 +95,59 @@ fun ChatScreen(
             .fillMaxSize()
             .background(BgDark)
     ) {
-        // Minimal Clean Header
+        // Editorial Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BgDark)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 22.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Asszisztens",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = {
-                val next = !settings.ttsEnabled
-                viewModel.updateSettings { it.copy(ttsEnabled = next) }
-                if (!next) viewModel.stopSpeaking()
-                viewModel.showMessage(if (next) "Felolvasás bekapcsolva" else "Felolvasás kikapcsolva")
-            }) {
-                Icon(
-                    imageVector = if (settings.ttsEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                    contentDescription = "Felolvasás",
-                    tint = if (settings.ttsEnabled) TextPrimary else TextSecondary
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Asszisztens",
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                    color = TextPrimary
                 )
             }
-            if (messages.isNotEmpty()) {
-                IconButton(onClick = { viewModel.clearChatHistory() }) {
+            Surface(
+                shape = CircleShape,
+                color = if (settings.ttsEnabled) AccentCoralSoft else SurfaceDark,
+                modifier = Modifier.size(40.dp)
+            ) {
+                IconButton(onClick = {
+                    val next = !settings.ttsEnabled
+                    viewModel.updateSettings { it.copy(ttsEnabled = next) }
+                    if (!next) viewModel.stopSpeaking()
+                    viewModel.showMessage(if (next) "Felolvasás bekapcsolva" else "Felolvasás kikapcsolva")
+                }) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Törlés",
-                        tint = TextSecondary
+                        imageVector = if (settings.ttsEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                        contentDescription = "Felolvasás",
+                        tint = if (settings.ttsEnabled) AccentCoral else TextSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
+            if (messages.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = SurfaceDark,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    IconButton(onClick = { viewModel.clearChatHistory() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Törlés",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
         }
-        HorizontalDivider(color = BorderSubtle, thickness = 0.5.dp)
 
         // Messages or Clean Empty State
         Box(
@@ -145,27 +159,37 @@ fun ChatScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = 26.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(AccentCoral)
+                    )
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         text = "Miben segíthetek?",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp,
                         color = TextPrimary
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Kérdezz bármit, vagy írj be egy feladatot.",
+                        text = "Írj vagy beszélj — kezelem a telefonodat, a naptáradat, a jegyzeteidet és a háttérfeladataidat.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        lineHeight = 22.sp
                     )
                 }
             } else {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(messages, key = { it.id }) { msg ->
@@ -175,13 +199,12 @@ fun ChatScreen(
             }
         }
 
-        // Subtle live status bar
+        // Subtle live status pill
         AnimatedVisibility(visible = isThinking || isListeningVoice) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SurfaceDark)
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 22.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isListeningVoice) {
@@ -189,15 +212,15 @@ fun ChatScreen(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(StatusRose)
+                            .background(AccentCoral)
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("Hallgatlak...", color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                    Text("Hallgatlak...", color = AccentCoral, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                 } else {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
-                        strokeWidth = 1.8.dp,
-                        color = TextPrimary
+                        strokeWidth = 2.dp,
+                        color = AccentCoral
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -209,66 +232,66 @@ fun ChatScreen(
             }
         }
 
-        // Clean Composer
-        HorizontalDivider(color = BorderSubtle, thickness = 0.5.dp)
+        // Tactile Floating Composer
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BgDark)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onStartVoiceInput,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (isListeningVoice) StatusRose.copy(alpha = 0.2f) else SurfaceDark)
+            Surface(
+                shape = CircleShape,
+                color = if (isListeningVoice) AccentCoral else SurfaceDark,
+                modifier = Modifier.size(48.dp)
             ) {
-                Icon(
-                    imageVector = if (isListeningVoice) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                    contentDescription = "Hangbevitel",
-                    tint = if (isListeningVoice) StatusRose else TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
+                IconButton(onClick = onStartVoiceInput) {
+                    Icon(
+                        imageVector = if (isListeningVoice) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                        contentDescription = "Hangbevitel",
+                        tint = if (isListeningVoice) Color(0xFF140A05) else TextPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
                 placeholder = { Text("Üzenet...", color = TextSecondary) },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TextSecondary,
-                    unfocusedBorderColor = BorderSubtle,
+                    focusedBorderColor = AccentCoral.copy(alpha = 0.7f),
+                    unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = SurfaceDark,
                     unfocusedContainerColor = SurfaceDark,
                     focusedTextColor = TextPrimary,
                     unfocusedTextColor = TextPrimary
                 )
             )
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    if (inputText.isNotBlank() && !isThinking) {
-                        viewModel.sendChatMessage(inputText)
-                        inputText = ""
-                    }
-                },
-                enabled = inputText.isNotBlank() && !isThinking,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (inputText.isNotBlank() && !isThinking) AccentPrimary else SurfaceDark)
+            Spacer(Modifier.width(10.dp))
+            Surface(
+                shape = CircleShape,
+                color = if (inputText.isNotBlank() && !isThinking) AccentCoral else SurfaceDark,
+                modifier = Modifier.size(48.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = "Küldés",
-                    tint = if (inputText.isNotBlank() && !isThinking) BgDark else TextSecondary,
-                    modifier = Modifier.size(19.dp)
-                )
+                IconButton(
+                    onClick = {
+                        if (inputText.isNotBlank() && !isThinking) {
+                            viewModel.sendChatMessage(inputText)
+                            inputText = ""
+                        }
+                    },
+                    enabled = inputText.isNotBlank() && !isThinking
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Küldés",
+                        tint = if (inputText.isNotBlank() && !isThinking) Color(0xFF140A05) else TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }
@@ -300,28 +323,25 @@ private fun MessageItem(msg: ChatMessageEntity) {
     ) {
         Surface(
             shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (isUser) 18.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 18.dp
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (isUser) 20.dp else 6.dp,
+                bottomEnd = if (isUser) 6.dp else 20.dp
             ),
             color = when {
-                isUser -> SurfaceElevated
+                isUser -> AccentCoralSoft
                 else -> SurfaceDark
             },
-            border = BorderStroke(
-                1.dp,
-                if (isTaskEvent) StatusGreen.copy(alpha = 0.45f) else BorderSubtle
-            ),
             modifier = Modifier.widthIn(max = 315.dp)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 if (isTaskEvent) {
                     Text(
-                        text = "Automatikus feladat",
+                        text = "AUTOMATIKUS FELADAT",
                         style = MaterialTheme.typography.labelSmall,
                         color = StatusGreen,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
                     )
                     Spacer(Modifier.height(4.dp))
                 }
@@ -330,7 +350,7 @@ private fun MessageItem(msg: ChatMessageEntity) {
                     Text(
                         text = traces.joinToString(" · ") { AssistantAgent.localizeToolName(it.toolName) },
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
+                        color = AccentCoral,
                         maxLines = if (expanded) 6 else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -343,9 +363,9 @@ private fun MessageItem(msg: ChatMessageEntity) {
                     text = msg.content,
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary,
-                    lineHeight = 21.sp
+                    lineHeight = 22.sp
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
                     text = timeText,
                     style = MaterialTheme.typography.labelSmall,

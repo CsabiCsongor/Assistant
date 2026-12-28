@@ -206,20 +206,24 @@ object DynamicIslandOverlay {
                 val expandedWidth = (dm.widthPixels * 0.92f).toInt().coerceAtMost(dp(380))
                 val compactWidth = dp(215)
 
+                val statusBarResId = appCtx.resources.getIdentifier("status_bar_height", "dimen", "android")
+                val statusBarHeight = if (statusBarResId > 0) {
+                    appCtx.resources.getDimensionPixelSize(statusBarResId)
+                } else {
+                    dp(36)
+                }
+                val safeTopOffset = statusBarHeight + dp(12)
+
                 val params = WindowManager.LayoutParams(
                     if (isExpanded) expandedWidth else compactWidth,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     layoutType,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = dp(6)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
+                    y = safeTopOffset
                 }
 
                 headerRow.setOnClickListener {
