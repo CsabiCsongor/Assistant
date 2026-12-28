@@ -7,9 +7,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import hu.zseton.assistant.AssistantApplication
 import hu.zseton.assistant.data.AppSettings
+import hu.zseton.assistant.data.InventoryItemEntity
+import hu.zseton.assistant.data.InventoryStatus
 import hu.zseton.assistant.data.NoteEntity
 import hu.zseton.assistant.data.TaskEntity
 import hu.zseton.assistant.service.AssistantMonitorService
+import hu.zseton.assistant.tools.ImageUtils
 import hu.zseton.assistant.tools.NotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,11 +38,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val taskLogs = container.db.taskLogDao().observeRecent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val inventoryItems = container.db.inventoryDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _isThinking = MutableStateFlow(false)
     val isThinking: StateFlow<Boolean> = _isThinking.asStateFlow()
 
     private val _isCreatingTask = MutableStateFlow(false)
     val isCreatingTask: StateFlow<Boolean> = _isCreatingTask.asStateFlow()
+
+    private val _isAnalyzingPhoto = MutableStateFlow(false)
+    val isAnalyzingPhoto: StateFlow<Boolean> = _isAnalyzingPhoto.asStateFlow()
 
     private val _statusText = MutableStateFlow("")
     val statusText: StateFlow<String> = _statusText.asStateFlow()
@@ -77,6 +86,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearChatHistory() {
         viewModelScope.launch(Dispatchers.IO) {
             container.db.chatDao().clearAll()
+        }
+    }
+
+    fun sendChatPhoto(uri: Uri, caption: String = "") {
+        if (_isThinking.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isThinking.value = true
+            _statusText.value = "Kép előkészítése..."
+            try {
+                val dataUrl = ImageUtils.uriToBase64DataUrl(app, uri)
+                if (dataUrl == null) {
+                    _snackbarMessage.value = "Nem sikerült beolvasni a képet."
+                    return@launch
+                }
+                container.agent.handleUserPhotoMessage(caption, dataUrl) { s ->
+                    _statusText.value = s
+                }
+            } finally {
+                _isThinking.value = false
+                _statusText.value = ""
+            }
+        }
+    }
+
+    // ---- HOME INVENTORY (PHOTO VISION) ----
+
+    fun analyzeInventoryPhotoUri(location: String, uri: Uri) {
+        if (_isAnalyzingPhoto.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isAnalyzingPhoto.value = true
+            try {
+                val dataUrl = ImageUtils.uriToBase64DataUrl(app, uri)
+                if (dataUrl == null) {
+                    _snackbarMessage.value = "Nem sikerült beolvasni a fotót."
+                    return@launch
+                }
+                val (_, summary) = container.agent.analyzeInventoryPhoto(location, dataUrl)
+                _snackbarMessage.value = summary
+            } finally {
+                _isAnalyzingPhoto.value = false
+            }
+        }
+    }
+
+    fun cycleInventoryStatus(item: InventoryItemEntity) {
+        val next = when (item.status) {
+            InventoryStatus.ENOUGH -> InventoryStatus.LOW
+            InventoryStatus.LOW -> InventoryStatus.OUT
+            else -> InventoryStatus.ENOUGH
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            container.db.inventoryDao().update(item.copy(status = next, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    fun addManualInventoryItem(location: String, name: String, quantity: String, status: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.db.inventoryDao().insert(
+                InventoryItemEntity(
+                    location = location,
+                    name = name.trim(),
+                    quantity = quantity.trim(),
+                    status = status,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun deleteInventoryItem(item: InventoryItemEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            container.db.inventoryDao().deleteById(item.id)
         }
     }
 

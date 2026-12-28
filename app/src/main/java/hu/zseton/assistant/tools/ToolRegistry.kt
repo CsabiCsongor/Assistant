@@ -2,6 +2,8 @@ package hu.zseton.assistant.tools
 
 import android.content.Context
 import hu.zseton.assistant.data.AppDatabase
+import hu.zseton.assistant.data.InventoryItemEntity
+import hu.zseton.assistant.data.InventoryStatus
 import hu.zseton.assistant.data.SavedPlaceEntity
 import hu.zseton.assistant.data.SettingsStore
 import hu.zseton.assistant.data.TaskEntity
@@ -87,6 +89,18 @@ class ToolRegistry(
             arr.put(toolDef("open_phone_notes_app", "Open phone Notes app.", JSONObject()))
             arr.put(toolDef("list_device_files", "List storage dir.", JSONObject().put("path", p("string"))))
             arr.put(toolDef("read_device_file", "Read text file.", JSONObject().put("path", p("string")), listOf("path")))
+        }
+
+        if (containsAny(t, "spájz", "spajz", "hűtő", "huto", "készlet", "keszlet", "otthon", "tisztálkod", "tisztalkod", "fürdő", "furdo", "bevásárl", "bevasarl", "elfogyott", "fogyott", "hiány", "hiany", "rizs", "tej", "sampon", "tusfürdő", "fogkrém")) {
+            arr.put(toolDef("get_home_inventory", "Get photographed home inventory (pantry, fridge, toiletries).", JSONObject().put("location", p("string"))))
+            if (!forAutonomousExecution) {
+                arr.put(toolDef("update_home_inventory", "Add or update home inventory item status (eleg/keves/elfogyott).", JSONObject()
+                    .put("name", p("string"))
+                    .put("location", p("string"))
+                    .put("quantity", p("string"))
+                    .put("status", pEnum(listOf(InventoryStatus.ENOUGH, InventoryStatus.LOW, InventoryStatus.OUT))),
+                    listOf("name", "status")))
+            }
         }
 
         if (containsAnyWord(t, "gmail", "email", "e-mail", "levelet", "leveleim", "leveleimet", "mail")) {
@@ -188,6 +202,8 @@ class ToolRegistry(
 
                 "search_phone_notes" -> phoneNotesHelper.searchPhoneNotes(args.optString("query", ""))
                 "open_phone_notes_app" -> phoneNotesHelper.openPhoneNotesApp()
+                "get_home_inventory" -> execGetHomeInventory(args)
+                "update_home_inventory" -> execUpdateHomeInventory(args)
                 "list_device_files" -> deviceHelper.listDeviceFiles(args.optString("path", "")).toString()
                 "read_device_file" -> deviceHelper.readDeviceFile(args.optString("path", ""))
 
@@ -370,6 +386,57 @@ class ToolRegistry(
         db.taskDao().deleteById(target.id)
         AssistantMonitorService.syncWithTasks(context)
         return "Feladat törölve: '${target.title}'."
+    }
+
+    private suspend fun execGetHomeInventory(args: JSONObject): String {
+        val loc = args.optString("location", "").trim()
+        val items = if (loc.isBlank()) db.inventoryDao().getAll() else db.inventoryDao().getByLocation(loc)
+        if (items.isEmpty()) return "Még nincs felvett otthoni készlet. A Készlet fülön fotózhatod le a spájzot, hűtőt vagy tisztálkodási szereket."
+        val arr = JSONArray()
+        for (it in items) {
+            arr.put(JSONObject()
+                .put("location", it.location)
+                .put("name", it.name)
+                .put("quantity", it.quantity)
+                .put("status", it.status))
+        }
+        return arr.toString()
+    }
+
+    private suspend fun execUpdateHomeInventory(args: JSONObject): String {
+        val name = args.optString("name").trim()
+        if (name.isBlank()) return "Add meg a termék nevét."
+        val location = args.optString("location", "Spájz").ifBlank { "Spájz" }
+        val status = args.optString("status", InventoryStatus.ENOUGH)
+        val quantity = args.optString("quantity", "")
+        val now = System.currentTimeMillis()
+
+        val normName = PhoneNotesHelper.normalize(name)
+        val existing = db.inventoryDao().getAll().firstOrNull {
+            PhoneNotesHelper.normalize(it.name) == normName
+        }
+        if (existing != null) {
+            db.inventoryDao().update(
+                existing.copy(
+                    location = if (args.has("location") && location.isNotBlank()) location else existing.location,
+                    quantity = if (quantity.isNotBlank()) quantity else existing.quantity,
+                    status = status,
+                    updatedAt = now
+                )
+            )
+            return "Készlet frissítve: ${existing.name} ($status)."
+        } else {
+            db.inventoryDao().insert(
+                InventoryItemEntity(
+                    location = location,
+                    name = name,
+                    quantity = quantity,
+                    status = status,
+                    updatedAt = now
+                )
+            )
+            return "Készlethez adva: $name ($location, $status)."
+        }
     }
 
     private suspend fun execCalendarList(args: JSONObject): String {

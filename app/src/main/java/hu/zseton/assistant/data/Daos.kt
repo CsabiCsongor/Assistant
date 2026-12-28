@@ -132,3 +132,27 @@ interface TaskLogDao {
     @Query("DELETE FROM task_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface InventoryDao {
+    @Query("SELECT * FROM inventory_items ORDER BY location ASC, name ASC")
+    fun observeAll(): Flow<List<InventoryItemEntity>>
+
+    @Query("SELECT * FROM inventory_items ORDER BY location ASC, name ASC")
+    suspend fun getAll(): List<InventoryItemEntity>
+
+    @Query("SELECT * FROM inventory_items WHERE LOWER(location) = LOWER(:location) ORDER BY name ASC")
+    suspend fun getByLocation(location: String): List<InventoryItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: InventoryItemEntity): Long
+
+    @Update
+    suspend fun update(item: InventoryItemEntity)
+
+    @Query("DELETE FROM inventory_items WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM inventory_items WHERE LOWER(location) = LOWER(:location)")
+    suspend fun deleteByLocation(location: String)
+}

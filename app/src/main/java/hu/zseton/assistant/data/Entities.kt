@@ -82,3 +82,19 @@ data class ToolTrace(
     val resultSummary: String,
     val success: Boolean
 )
+
+object InventoryStatus {
+    const val ENOUGH = "eleg"
+    const val LOW = "keves"
+    const val OUT = "elfogyott"
+}
+
+@Entity(tableName = "inventory_items")
+data class InventoryItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val location: String, // e.g. "Spájz", "Hűtő", "Tisztálkodás", "Tisztítószerek", "Egyéb"
+    val name: String,
+    val quantity: String = "",
+    val status: String = InventoryStatus.ENOUGH, // "eleg", "keves", "elfogyott"
+    val updatedAt: Long = System.currentTimeMillis()
+)

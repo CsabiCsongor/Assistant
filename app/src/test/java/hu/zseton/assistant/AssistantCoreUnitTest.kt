@@ -173,4 +173,23 @@ class AssistantCoreUnitTest {
         val next = hu.zseton.assistant.service.TaskAlarmScheduler.computeNextTriggerMs(onceTask, now)
         assertEquals(now + 60_000L, next)
     }
+
+    @Test
+    fun inventoryJsonParser_extractsItemsAndStatuses() {
+        val raw = """
+            ```json
+            [
+              {"name": "Rizs", "quantity": "kb. 1,5 kg", "status": "eleg"},
+              {"name": "Tusfürdő", "quantity": "kevés maradt", "status": "keves"},
+              {"name": "Fogkrém", "quantity": "üres", "status": "elfogyott"}
+            ]
+            ```
+        """.trimIndent()
+        val parsed = hu.zseton.assistant.ai.AssistantAgent.parseInventoryJson(raw, "Spájz")
+        assertEquals(3, parsed.size)
+        assertEquals("Rizs", parsed[0].name)
+        assertEquals("eleg", parsed[0].status)
+        assertEquals("keves", parsed[1].status)
+        assertEquals("elfogyott", parsed[2].status)
+    }
 }

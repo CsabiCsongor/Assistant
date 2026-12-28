@@ -4,6 +4,8 @@ import android.content.Context
 import com.google.gson.Gson
 import hu.zseton.assistant.data.AppDatabase
 import hu.zseton.assistant.data.ChatMessageEntity
+import hu.zseton.assistant.data.InventoryItemEntity
+import hu.zseton.assistant.data.InventoryStatus
 import hu.zseton.assistant.data.SettingsStore
 import hu.zseton.assistant.data.TaskEntity
 import hu.zseton.assistant.data.TaskLogEntity
@@ -11,6 +13,7 @@ import hu.zseton.assistant.data.ToolTrace
 import hu.zseton.assistant.data.TriggerTypes
 import hu.zseton.assistant.service.AssistantMonitorService
 import hu.zseton.assistant.tools.NotificationHelper
+import hu.zseton.assistant.tools.PhoneNotesHelper
 import hu.zseton.assistant.tools.ToolRegistry
 import hu.zseton.assistant.tools.TtsManager
 import org.json.JSONArray
@@ -51,7 +54,9 @@ class AssistantAgent(
 
         val recent = db.chatDao().getRecent(4).reversed()
         val messages = JSONArray()
-        messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt()))
+        val invContext = buildInventoryPromptContext(trimmed)
+        val sys = buildSystemPrompt() + if (invContext.isNotBlank()) "\n\n$invContext" else ""
+        messages.put(JSONObject().put("role", "system").put("content", sys))
 
         for (m in recent) {
             val apiRole = if (m.role == "user") "user" else "assistant"
@@ -76,6 +81,117 @@ class AssistantAgent(
         }
 
         return result
+    }
+
+    /**
+     * Handles a photo sent directly in Chat (e.g. fridge/pantry/product question).
+     */
+    suspend fun handleUserPhotoMessage(
+        userText: String,
+        imageDataUrl: String,
+        onStatus: (String) -> Unit = {}
+    ): AgentRunResult {
+        val prompt = userText.trim().ifBlank { "Nézd meg a fotót és mondd el, mik láthatók rajta, miből van elég és mi fogyott el." }
+        db.chatDao().insert(
+            ChatMessageEntity(
+                role = "user",
+                content = "[Fotó] $prompt",
+                timestamp = System.currentTimeMillis()
+            )
+        )
+
+        val invContext = buildInventoryPromptContext(prompt)
+        val sys = buildSystemPrompt() + if (invContext.isNotBlank()) "\n\n$invContext" else ""
+
+        val contentArr = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", prompt))
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", imageDataUrl)))
+
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", sys))
+            .put(JSONObject().put("role", "user").put("content", contentArr))
+
+        onStatus("Kép elemzése...")
+        val tools = toolRegistry.getToolsSchemaForText("$prompt készlet", includeAllTaskTools = false, forAutonomousExecution = false)
+        val result = runAgentLoop(messages, tools, onStatus)
+
+        db.chatDao().insert(
+            ChatMessageEntity(
+                role = "assistant",
+                content = result.replyText,
+                toolCallsSummary = if (result.toolTraces.isNotEmpty()) gson.toJson(result.toolTraces) else null,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+        return result
+    }
+
+    /**
+     * Analyzes a photo of a home storage area (Spájz, Hűtő, Tisztálkodás, etc.) using Vision AI
+     * and upserts recognized items + quantities + enough/low/out status into Room inventory DB.
+     */
+    suspend fun analyzeInventoryPhoto(
+        location: String,
+        imageDataUrl: String
+    ): Pair<Boolean, String> {
+        val loc = location.trim().ifBlank { "Spájz" }
+        val prompt = """
+            Elemezd ezt a fotót az otthoni készlethez (helyszín/kategória: $loc).
+            Sorold fel az összes jól felismerhető terméket (élelmiszer, fűszer, ital, tisztálkodási szer, tisztítószer stb.).
+            Minden terméknél becsüld meg:
+            - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Fogkrém", "Étolaj")
+            - "quantity": becsült mennyiség magyarul (pl. "kb. 1,5 kg (2 csomag)", "fél flakon", "majdnem üres", "1 doboz")
+            - "status": pontosan az egyik: "eleg" (van bőven, most nem kell venni), "keves" (fogytán van, érdemes venni), "elfogyott" (üres vagy utolsó adag, sürgősen kell)
+            Válaszolj KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
+            Példa: [{"name":"Rizs","quantity":"kb. 1,5 kg","status":"eleg"}]
+        """.trimIndent()
+
+        val contentArr = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", prompt))
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", imageDataUrl)))
+
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "user").put("content", contentArr))
+
+        return try {
+            val resp = client.chatCompletion(messages, tools = null, temperature = 0.1)
+            val parsedItems = parseInventoryJson(resp.content, loc)
+            if (parsedItems.isEmpty()) {
+                return false to "Nem sikerült termékeket felismerni a képen. Próbálj közelebbi, élesebb fotót!"
+            }
+
+            val existing = db.inventoryDao().getByLocation(loc)
+            val now = System.currentTimeMillis()
+            var added = 0
+            var updated = 0
+
+            for (item in parsedItems) {
+                val norm = PhoneNotesHelper.normalize(item.name)
+                val match = existing.firstOrNull { PhoneNotesHelper.normalize(it.name) == norm }
+                if (match != null) {
+                    db.inventoryDao().update(
+                        match.copy(
+                            quantity = item.quantity,
+                            status = item.status,
+                            updatedAt = now
+                        )
+                    )
+                    updated++
+                } else {
+                    db.inventoryDao().insert(item.copy(updatedAt = now))
+                    added++
+                }
+            }
+
+            val lowCount = parsedItems.count { it.status != InventoryStatus.ENOUGH }
+            val summary = buildString {
+                append("${parsedItems.size} termék mentve ($loc)")
+                if (lowCount > 0) append(" · $lowCount fogytán/elfogyott")
+            }
+            true to summary
+        } catch (e: Exception) {
+            false to "Képelemzési hiba: ${e.message ?: "Ismeretlen hiba"}"
+        }
     }
 
     suspend fun createTaskFromPrompt(prompt: String): Pair<Boolean, String> {
@@ -139,9 +255,14 @@ class AssistantAgent(
             append("Ne használj emojikat és ne használj Markdown táblázatot — áttekinthető, tiszta felsorolást használj.")
         }
 
+        val inventoryContext = buildInventoryPromptContext(task.actionPrompt)
         val userPrompt = buildString {
             appendLine("Kiváltó esemény: $triggerContext")
             appendLine("Végrehajtandó feladat: ${task.actionPrompt}")
+            if (inventoryContext.isNotBlank()) {
+                appendLine()
+                appendLine(inventoryContext)
+            }
             if (historyContext.isNotBlank()) append(historyContext)
         }
 
@@ -272,6 +393,47 @@ class AssistantAgent(
         }
     }
 
+    private suspend fun buildInventoryPromptContext(queryText: String): String {
+        val t = queryText.lowercase(Locale.getDefault())
+        val isRelevant = listOf(
+            "bevásárl", "bevasarl", "lista", "recept", "főz", "foz", "étkez", "etkez", "menü", "menu",
+            "bolt", "spájz", "spajz", "hűtő", "huto", "készlet", "keszlet", "otthon",
+            "tisztálkod", "tisztalkod", "tisztító", "tisztito", "sampon", "tusfürd", "fogkrém",
+            "venni", "vásárol", "vasarol", "hiány", "hiany", "elfogy"
+        ).any { t.contains(it) }
+        if (!isRelevant) return ""
+
+        val items = db.inventoryDao().getAll()
+        if (items.isEmpty()) return ""
+
+        val enough = items.filter { it.status == InventoryStatus.ENOUGH }
+        val need = items.filter { it.status != InventoryStatus.ENOUGH }
+
+        return buildString {
+            appendLine("OTTHONI KÉSZLET (a felhasználó fotói alapján — GONDOLKOZZ ÉS SZÁMOLJ VELE!):")
+            if (enough.isNotEmpty()) {
+                appendLine("Van belőle itthon elegendő (NE írd fel a bevásárlólistára, vagy ha nagyobb mennyiség kell, vond le az itthoni készletet):")
+                enough.groupBy { it.location }.forEach { (loc, list) ->
+                    val joined = list.joinToString(", ") {
+                        if (it.quantity.isNotBlank()) "${it.name} (${it.quantity})" else it.name
+                    }
+                    appendLine("- [$loc] $joined")
+                }
+            }
+            if (need.isNotEmpty()) {
+                appendLine("Fogytán vagy elfogyott itthon (érdemes felírni a bevásárlólistára / külön jelezni):")
+                need.groupBy { it.location }.forEach { (loc, list) ->
+                    val joined = list.joinToString(", ") {
+                        val st = if (it.status == InventoryStatus.OUT) "elfogyott" else "fogytán"
+                        if (it.quantity.isNotBlank()) "${it.name} (${it.quantity}, $st)" else "${it.name} ($st)"
+                    }
+                    appendLine("- [$loc] $joined")
+                }
+            }
+            appendLine("Fontos: a válasz végén röviden említsd meg, miket hagytál ki a listáról azért, mert már van belőle itthon elég.")
+        }.trim()
+    }
+
     private fun buildSystemPrompt(): String {
         val cal = Calendar.getInstance()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm (EEE)", Locale("hu", "HU"))
@@ -279,7 +441,48 @@ class AssistantAgent(
     }
 
     companion object {
+        fun parseInventoryJson(raw: String, location: String): List<InventoryItemEntity> {
+            val cleaned = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val startIdx = cleaned.indexOf('[')
+            val endIdx = cleaned.lastIndexOf(']')
+            if (startIdx < 0 || endIdx <= startIdx) return emptyList()
+            val jsonSlice = cleaned.substring(startIdx, endIdx + 1)
+
+            val out = mutableListOf<InventoryItemEntity>()
+            try {
+                val arr = JSONArray(jsonSlice)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name").trim()
+                    if (name.isBlank()) continue
+                    val qty = obj.optString("quantity", "").trim()
+                    val rawStatus = obj.optString("status", InventoryStatus.ENOUGH).trim().lowercase(Locale.getDefault())
+                    val status = when {
+                        rawStatus.contains("elfogy") || rawStatus == "out" -> InventoryStatus.OUT
+                        rawStatus.contains("keves") || rawStatus.contains("kevés") || rawStatus.contains("fogy") || rawStatus == "low" -> InventoryStatus.LOW
+                        else -> InventoryStatus.ENOUGH
+                    }
+                    out.add(
+                        InventoryItemEntity(
+                            location = location,
+                            name = name,
+                            quantity = qty,
+                            status = status
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+            }
+            return out
+        }
+
         fun localizeToolName(name: String): String = when (name) {
+            "get_home_inventory" -> "Otthoni készlet"
+            "update_home_inventory" -> "Készlet frissítése"
             "create_task" -> "Feladat létrehozása"
             "list_tasks" -> "Feladatok"
             "toggle_task" -> "Feladat módosítása"

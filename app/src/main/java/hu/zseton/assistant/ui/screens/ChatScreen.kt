@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -74,7 +75,8 @@ import java.util.Locale
 fun ChatScreen(
     viewModel: MainViewModel,
     isListeningVoice: Boolean,
-    onStartVoiceInput: () -> Unit
+    onStartVoiceInput: () -> Unit,
+    onTakeChatPhoto: (caption: String) -> Unit
 ) {
     val messages by viewModel.messages.collectAsState()
     val isThinking by viewModel.isThinking.collectAsState()
@@ -236,24 +238,43 @@ fun ChatScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = CircleShape,
                 color = if (isListeningVoice) AccentCoral else SurfaceDark,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(44.dp)
             ) {
                 IconButton(onClick = onStartVoiceInput) {
                     Icon(
                         imageVector = if (isListeningVoice) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                         contentDescription = "Hangbevitel",
                         tint = if (isListeningVoice) Color(0xFF140A05) else TextPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                shape = CircleShape,
+                color = SurfaceDark,
+                modifier = Modifier.size(44.dp)
+            ) {
+                IconButton(onClick = {
+                    val caption = inputText.trim()
+                    inputText = ""
+                    onTakeChatPhoto(caption)
+                }) {
+                    Icon(
+                        imageVector = Icons.Rounded.CameraAlt,
+                        contentDescription = "Fotó",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },

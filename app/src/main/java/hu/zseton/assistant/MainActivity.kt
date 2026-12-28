@@ -5,6 +5,7 @@ import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircleOutline
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -41,10 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import hu.zseton.assistant.ui.MainViewModel
 import hu.zseton.assistant.ui.screens.ChatScreen
+import hu.zseton.assistant.ui.screens.InventoryScreen
 import hu.zseton.assistant.ui.screens.SettingsScreen
 import hu.zseton.assistant.ui.screens.TasksScreen
+import java.io.File
 import hu.zseton.assistant.ui.theme.AccentPrimary
 import hu.zseton.assistant.ui.theme.AssistantTheme
 import hu.zseton.assistant.ui.theme.BgDark
@@ -59,6 +64,40 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var speechRecognizer: SpeechRecognizer? = null
     private val isListeningVoice = mutableStateOf(false)
+
+    // Pending camera / gallery capture state
+    private var pendingPhotoUri: Uri? = null
+    private var pendingPhotoTarget: String = "inventory" // "inventory" or "chat"
+    private var pendingInventoryLocation: String = "Spájz"
+    private var pendingChatCaption: String = ""
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchCameraInternal()
+        else viewModel.showMessage("A fotózáshoz kamera engedély szükséges.")
+    }
+
+    private val takePictureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingPhotoUri
+        if (success && uri != null) {
+            if (pendingPhotoTarget == "chat") {
+                viewModel.sendChatPhoto(uri, pendingChatCaption)
+            } else {
+                viewModel.analyzeInventoryPhotoUri(pendingInventoryLocation, uri)
+            }
+        }
+    }
+
+    private val pickGalleryLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.analyzeInventoryPhotoUri(pendingInventoryLocation, uri)
+        }
+    }
 
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -97,6 +136,7 @@ class MainActivity : ComponentActivity() {
         val tabs = listOf(
             NavTab("Chat", Icons.Rounded.ChatBubbleOutline),
             NavTab("Feladatok", Icons.Rounded.CheckCircleOutline),
+            NavTab("Készlet", Icons.Rounded.Inventory2),
             NavTab("Beállítások", Icons.Rounded.Settings)
         )
 
@@ -155,10 +195,19 @@ class MainActivity : ComponentActivity() {
                             0 -> ChatScreen(
                                 viewModel = viewModel,
                                 isListeningVoice = isListeningVoice.value,
-                                onStartVoiceInput = { toggleVoiceRecognition() }
+                                onStartVoiceInput = { toggleVoiceRecognition() },
+                                onTakeChatPhoto = { caption -> startCameraForChat(caption) }
                             )
                             1 -> TasksScreen(viewModel = viewModel)
-                            2 -> SettingsScreen(
+                            2 -> InventoryScreen(
+                                viewModel = viewModel,
+                                onTakeInventoryPhoto = { loc -> startCameraForInventory(loc) },
+                                onPickInventoryGallery = { loc ->
+                                    pendingInventoryLocation = loc
+                                    pickGalleryLauncher.launch("image/*")
+                                }
+                            )
+                            3 -> SettingsScreen(
                                 viewModel = viewModel,
                                 onPickGoogleAccount = { pickGoogleAccount() },
                                 onRequestStandardPermissions = { requestStandardPermissions() },
@@ -208,6 +257,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun startCameraForInventory(location: String) {
+        pendingPhotoTarget = "inventory"
+        pendingInventoryLocation = location
+        requestOrLaunchCamera()
+    }
+
+    private fun startCameraForChat(caption: String) {
+        pendingPhotoTarget = "chat"
+        pendingChatCaption = caption
+        requestOrLaunchCamera()
+    }
+
+    private fun requestOrLaunchCamera() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCameraInternal()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun launchCameraInternal() {
+        try {
+            val file = File(cacheDir, "capture_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            pendingPhotoUri = uri
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            viewModel.showMessage("Kamera indítási hiba: ${e.message}")
+        }
+    }
+
     private fun pickGoogleAccount() {
         try {
             val intent = AccountManager.newChooseAccountIntent(
@@ -230,6 +310,7 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.CALL_PHONE,
             Manifest.permission.SEND_SMS,
