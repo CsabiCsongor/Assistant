@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Asszisztens</string>
+    <string name="notification_listener_label">Asszisztens Értesítésfigyelő</string>
+    <string name="accessibility_service_label">Asszisztens Eszköz- és Jegyzetolvasó</string>
+    <string name="accessibility_service_description">Lehetővé teszi, hogy az Asszisztens kiolvassa a telefon Jegyzetek alkalmazásából a jegyzeteidet és műveleteket hajtson végre.</string>
+</resources>
