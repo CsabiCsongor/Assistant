@@ -84,27 +84,30 @@ class AssistantAgent(
 
         val messages = JSONArray()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale("hu", "HU"))
-        val sys = "Idő: ${fmt.format(Date())}. Hívd meg a create_task eszközt egyszer a felhasználó promptja alapján. Konkrét hely/cím -> LOCATION_GEOFENCE (place_name, radius_meters, on_enter=true). Helytípus -> NEARBY_POI. Időpont -> SCHEDULE_DAILY/INTERVAL/ONCE. Értesítés -> NOTIFICATION. Wi-Fi -> WIFI_CONNECTED. Akku -> BATTERY_LEVEL. A description és az action_prompt pontosan őrizze meg a felhasználó összes kérését!"
+        val sys = "Idő: ${fmt.format(Date())}. KÖTELEZŐEN hívd meg a create_task eszközt a felhasználó feladatából! Konkrét hely/üzletközpont/cím (akár elgépeléssel) -> trigger_type=LOCATION_GEOFENCE, trigger_config={place_name, radius_meters, on_enter:true}. Általános helytípus -> NEARBY_POI. Időpont -> SCHEDULE_ONCE (trigger_at_iso: yyyy-MM-dd HH:mm) vagy SCHEDULE_DAILY (hour, minute). Értesítés -> NOTIFICATION. Wi-Fi -> WIFI_CONNECTED. Akku -> BATTERY_LEVEL. A description mezőbe az eredeti promptot írd, az action_prompt pedig pontosan őrizze meg a felhasználó összes kérését!"
         messages.put(JSONObject().put("role", "system").put("content", sys))
         messages.put(JSONObject().put("role", "user").put("content", clean))
 
-        val tools = toolRegistry.getToolsSchemaForText(clean, includeAllTaskTools = true, forAutonomousExecution = false)
-        val result = runAgentLoop(messages, tools) {}
-        val created = result.toolTraces.any { it.toolName == "create_task" && it.success }
-        if (!created) {
-            db.taskDao().insert(
-                TaskEntity(
-                    title = clean.take(48),
-                    description = clean,
-                    enabled = true,
-                    triggerType = TriggerTypes.MANUAL,
-                    triggerConfigJson = "{}",
-                    actionPrompt = clean
-                )
-            )
-            AssistantMonitorService.syncWithTasks(context)
+        return try {
+            val resp = client.chatCompletion(messages, toolRegistry.getCreateTaskOnlySchema(), temperature = 0.1)
+            val call = resp.toolCalls.firstOrNull { it.name == "create_task" }
+                ?: return false to "Nem sikerült felismerni a kiváltó feltételt. Próbáld pontosabban megfogalmazni."
+
+            val argsObj = try { JSONObject(call.argumentsJson) } catch (_: Exception) { JSONObject() }
+            if (argsObj.optString("description").isBlank()) {
+                argsObj.put("description", clean)
+            }
+            val (ok, toolOut) = toolRegistry.execute("create_task", argsObj.toString())
+            if (!ok) return false to toolOut
+
+            val parsed = try { JSONObject(toolOut) } catch (_: Exception) { JSONObject() }
+            if (parsed.optString("trigger_type") == TriggerTypes.LOCATION_GEOFENCE && !parsed.optBoolean("has_coordinates", true)) {
+                return true to "Feladat elmentve, de a hely koordinátái nem találhatók — adj meg pontosabb helynevet."
+            }
+            true to "Aktív figyelés elindítva."
+        } catch (e: Exception) {
+            false to "Hiba a feladat mentésekor: ${e.message ?: "Hálózati hiba"}"
         }
-        return true to "Feladat elmentve és aktiválva."
     }
 
     suspend fun executeAutonomousTask(

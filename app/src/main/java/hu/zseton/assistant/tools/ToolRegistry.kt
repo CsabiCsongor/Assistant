@@ -27,6 +27,28 @@ class ToolRegistry(
     private val ttsManager: TtsManager
 ) {
     /**
+     * Dedicated single-tool schema for parsing a natural-language task prompt into a background watcher.
+     */
+    fun getCreateTaskOnlySchema(): JSONArray = JSONArray().apply {
+        put(toolDef(
+            "create_task",
+            "Create an active background watcher task.",
+            JSONObject()
+                .put("title", p("string"))
+                .put("description", p("string"))
+                .put("trigger_type", pEnum(listOf(
+                    TriggerTypes.LOCATION_GEOFENCE, TriggerTypes.NEARBY_POI,
+                    TriggerTypes.SCHEDULE_DAILY, TriggerTypes.SCHEDULE_INTERVAL,
+                    TriggerTypes.SCHEDULE_ONCE, TriggerTypes.NOTIFICATION,
+                    TriggerTypes.WIFI_CONNECTED, TriggerTypes.BATTERY_LEVEL
+                )))
+                .put("trigger_config", p("object", "place_name/radius_meters/on_enter | poi_category/radius_meters | trigger_at_iso ('yyyy-MM-dd HH:mm') | hour/minute | interval_minutes | app_contains/text_contains | ssid | below_percent"))
+                .put("action_prompt", p("string")),
+            listOf("title", "trigger_type", "trigger_config", "action_prompt")
+        ))
+    }
+
+    /**
      * Token-efficient dynamic tool selector: only sends tool schemas relevant to the message
      * so input tokens stay ~300-800 instead of 5000+.
      */
@@ -303,6 +325,10 @@ class ToolRegistry(
             put("task_id", id)
             put("title", title)
             put("enabled", enabled)
+            put("trigger_type", triggerType)
+            if (triggerType == TriggerTypes.LOCATION_GEOFENCE) {
+                put("has_coordinates", configObj.has("latitude") && configObj.has("longitude"))
+            }
         }.toString()
     }
 
