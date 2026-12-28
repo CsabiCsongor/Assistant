@@ -127,23 +127,25 @@ class AssistantAgent(
     }
 
     /**
-     * Analyzes a photo of a home storage area (Spájz, Hűtő, Tisztálkodás, etc.) using Vision AI
-     * and upserts recognized items + quantities + enough/low/out status into Room inventory DB.
+     * Analyzes a photo of home items using Vision AI and returns a DRAFT list for user confirmation
+     * (does NOT save to DB until the user reviews and approves it).
      */
-    suspend fun analyzeInventoryPhoto(
+    suspend fun detectInventoryFromPhoto(
         imageDataUrl: String
-    ): Pair<Boolean, String> {
+    ): Pair<List<InventoryItemEntity>, String?> {
         val prompt = """
-            Elemezd ezt a fotót az otthoni készlethez.
-            Sorold fel az összes jól felismerhető terméket (élelmiszer, nasi, ital, fűszer, tisztálkodási szer, tisztítószer stb.).
+            Elemezd nagyon pontosan ezt a fotót az otthoni készlethez.
+            SZIGORÚ SZABÁLYOK A PONTOSSÁGHOZ:
+            1. KIZÁRÓLAG olyan termékeket sorolj fel, amelyeket BIZTOSAN és egyértelműen látsz a képen! NE találgass és NE találj ki termékeket!
+            2. Olvasd el a csomagolások feliratait, márkaneveit és kiszerelését (pl. "500 ml", "1 kg", "250 g"), és pontosan számold meg, hány darab látható belőle (pl. "2 db (2x500 ml)", "1 db, kb. félig").
+            3. Ha egy termék nem egyértelmű, inkább írd bele zárójelbe, hogy "(bizonytalan)" vagy hagyd ki.
             Minden terméknél add meg:
-            - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Chips", "Tej")
-            - "category": főkategória (pl. "Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb")
-            - "subcategory": logikus alkategória a főkategórián belül (pl. Nasin belül "Sós nasi" / "Édesség", Tisztálkodási szeren belül "Fürdés" / "Hajápolás" / "Szájápolás", Alapélelmiszeren belül "Köret" / "Sütés" / "Konzerv", Italon belül "Üdítő" / "Kávé és tea" / "Víz")
-            - "quantity": becsült mennyiség magyarul (pl. "kb. 1,5 kg (2 csomag)", "fél flakon", "majdnem üres", "1 doboz")
-            - "status": pontosan az egyik: "eleg" (van bőven, most nem kell venni), "keves" (fogytán van, érdemes venni), "elfogyott" (üres vagy utolsó adag, sürgősen kell)
+            - "name": pontos magyar terméknév (ha látszik a márka vagy típus, röviden add meg, pl. "Head & Shoulders sampon", "Jázmin rizs")
+            - "category": főkategória ("Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb")
+            - "subcategory": alkategória (pl. "Sós nasi", "Édesség", "Fürdés", "Hajápolás", "Szájápolás", "Köret", "Sütés", "Üdítő", "Kávé és tea")
+            - "quantity": pontos darabszám és becsült mennyiség magyarul (pl. "2 db (kb. 1 kg)", "1 flakon (kb. félig)")
+            - "status": "eleg" (van bőven), "keves" (kevés/fogytán), vagy "elfogyott" (üres)
             Válaszolj KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
-            Példa: [{"name":"Rizs","category":"Alapélelmiszer","subcategory":"Köret","quantity":"kb. 1,5 kg","status":"eleg"},{"name":"Chips","category":"Nasi","subcategory":"Sós nasi","quantity":"1 bontatlan zacskó","status":"eleg"},{"name":"Sampon","category":"Tisztálkodási szer","subcategory":"Hajápolás","quantity":"kevés maradt","status":"keves"}]
         """.trimIndent()
 
         val contentArr = JSONArray()
@@ -154,41 +156,51 @@ class AssistantAgent(
             .put(JSONObject().put("role", "user").put("content", contentArr))
 
         return try {
-            val resp = client.chatCompletion(messages, tools = null, temperature = 0.1)
+            val resp = client.chatCompletion(messages, tools = null, temperature = 0.05)
             val parsedItems = parseInventoryJson(resp.content)
             if (parsedItems.isEmpty()) {
-                return false to "Nem sikerült termékeket felismerni a képen. Próbálj közelebbi, élesebb fotót!"
+                emptyList<InventoryItemEntity>() to "Nem sikerült biztosan termékeket felismerni a képen. Próbálj közelebbi, világosabb fotót."
+            } else {
+                parsedItems to null
             }
-
-            val existing = db.inventoryDao().getAll()
-            val now = System.currentTimeMillis()
-
-            for (item in parsedItems) {
-                val norm = PhoneNotesHelper.normalize(item.name)
-                val match = existing.firstOrNull { PhoneNotesHelper.normalize(it.name) == norm }
-                if (match != null) {
-                    db.inventoryDao().update(
-                        match.copy(
-                            location = item.location,
-                            quantity = item.quantity,
-                            status = item.status,
-                            updatedAt = now
-                        )
-                    )
-                } else {
-                    db.inventoryDao().insert(item.copy(updatedAt = now))
-                }
-            }
-
-            val lowCount = parsedItems.count { it.status != InventoryStatus.ENOUGH }
-            val summary = buildString {
-                append("${parsedItems.size} termék felismerve és kategorizálva")
-                if (lowCount > 0) append(" · $lowCount fogytán/elfogyott")
-            }
-            true to summary
         } catch (e: Exception) {
-            false to "Képelemzési hiba: ${e.message ?: "Ismeretlen hiba"}"
+            emptyList<InventoryItemEntity>() to "Képelemzési hiba: ${e.message ?: "Ismeretlen hiba"}"
         }
+    }
+
+    /**
+     * Saves the user-reviewed and confirmed inventory items into Room DB (upserting by normalized name).
+     */
+    suspend fun saveConfirmedInventoryItems(items: List<InventoryItemEntity>): String {
+        if (items.isEmpty()) return "Nem lett mentve tétel."
+        val existing = db.inventoryDao().getAll()
+        val now = System.currentTimeMillis()
+        for (item in items) {
+            val cleanName = item.name.trim()
+            if (cleanName.isBlank()) continue
+            val norm = PhoneNotesHelper.normalize(cleanName)
+            val match = existing.firstOrNull { PhoneNotesHelper.normalize(it.name) == norm }
+            if (match != null) {
+                db.inventoryDao().update(
+                    match.copy(
+                        location = item.location.trim().ifBlank { match.location },
+                        quantity = item.quantity.trim(),
+                        status = item.status,
+                        updatedAt = now
+                    )
+                )
+            } else {
+                db.inventoryDao().insert(
+                    item.copy(
+                        name = cleanName,
+                        location = item.location.trim().ifBlank { "Egyéb" },
+                        quantity = item.quantity.trim(),
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+        return "${items.size} tétel hozzáadva a készlethez."
     }
 
     suspend fun createTaskFromPrompt(prompt: String): Pair<Boolean, String> {

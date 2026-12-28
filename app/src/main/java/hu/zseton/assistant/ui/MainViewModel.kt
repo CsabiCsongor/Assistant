@@ -50,6 +50,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAnalyzingPhoto = MutableStateFlow(false)
     val isAnalyzingPhoto: StateFlow<Boolean> = _isAnalyzingPhoto.asStateFlow()
 
+    private val _pendingDetectedItems = MutableStateFlow<List<InventoryItemEntity>?>(null)
+    val pendingDetectedItems: StateFlow<List<InventoryItemEntity>?> = _pendingDetectedItems.asStateFlow()
+
     private val _statusText = MutableStateFlow("")
     val statusText: StateFlow<String> = _statusText.asStateFlow()
 
@@ -122,12 +125,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _snackbarMessage.value = "Nem sikerült beolvasni a fotót."
                     return@launch
                 }
-                val (_, summary) = container.agent.analyzeInventoryPhoto(dataUrl)
-                _snackbarMessage.value = summary
+                val (detected, error) = container.agent.detectInventoryFromPhoto(dataUrl)
+                if (error != null) {
+                    _snackbarMessage.value = error
+                } else {
+                    _pendingDetectedItems.value = detected
+                }
             } finally {
                 _isAnalyzingPhoto.value = false
             }
         }
+    }
+
+    fun confirmPendingInventoryItems(items: List<InventoryItemEntity>) {
+        _pendingDetectedItems.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val msg = container.agent.saveConfirmedInventoryItems(items)
+            _snackbarMessage.value = msg
+        }
+    }
+
+    fun dismissPendingInventoryItems() {
+        _pendingDetectedItems.value = null
     }
 
     fun cycleInventoryStatus(item: InventoryItemEntity) {

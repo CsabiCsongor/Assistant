@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,7 @@ fun InventoryScreen(
 ) {
     val items by viewModel.inventoryItems.collectAsState()
     val isAnalyzing by viewModel.isAnalyzingPhoto.collectAsState()
+    val pendingDetected by viewModel.pendingDetectedItems.collectAsState()
 
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -291,6 +293,14 @@ fun InventoryScreen(
         }
     }
 
+    if (pendingDetected != null) {
+        ReviewDetectedItemsDialog(
+            initialItems = pendingDetected!!,
+            onDismiss = { viewModel.dismissPendingInventoryItems() },
+            onConfirm = { approved -> viewModel.confirmPendingInventoryItems(approved) }
+        )
+    }
+
     if (showAddDialog) {
         var name by remember { mutableStateOf("") }
         var qty by remember { mutableStateOf("") }
@@ -415,4 +425,128 @@ private fun InventoryItemRow(
             )
         }
     }
+}
+
+@Composable
+private fun ReviewDetectedItemsDialog(
+    initialItems: List<InventoryItemEntity>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<InventoryItemEntity>) -> Unit
+) {
+    var draft by remember(initialItems) { mutableStateOf(initialItems) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        title = {
+            Column {
+                Text("Jókat érzékeltem?", color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text(
+                    "${draft.size} tétel — javíthatod vagy törölheted mentés előtt",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (draft.isEmpty()) {
+                    Text("Minden tételt eltávolítottál.", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    draft.forEachIndexed { idx, item ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = BgDark,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = item.location,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AccentCoral,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val (stLabel, stFg, stBg) = when (item.status) {
+                                        InventoryStatus.OUT -> Triple("Elfogyott", StatusRose, StatusRose.copy(alpha = 0.16f))
+                                        InventoryStatus.LOW -> Triple("Fogytán", StatusAmber, StatusAmber.copy(alpha = 0.16f))
+                                        else -> Triple("Van elég", StatusGreen, StatusGreen.copy(alpha = 0.14f))
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = stBg,
+                                        modifier = Modifier.clickable {
+                                            val next = when (item.status) {
+                                                InventoryStatus.ENOUGH -> InventoryStatus.LOW
+                                                InventoryStatus.LOW -> InventoryStatus.OUT
+                                                else -> InventoryStatus.ENOUGH
+                                            }
+                                            draft = draft.toMutableList().also { it[idx] = item.copy(status = next) }
+                                        }
+                                    ) {
+                                        Text(
+                                            text = stLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = stFg,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = { draft = draft.toMutableList().also { it.removeAt(idx) } },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Eltávolítás",
+                                            tint = TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = item.name,
+                                    onValueChange = { v -> draft = draft.toMutableList().also { it[idx] = item.copy(name = v) } },
+                                    label = { Text("Termék") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = item.quantity,
+                                    onValueChange = { v -> draft = draft.toMutableList().also { it[idx] = item.copy(quantity = v) } },
+                                    label = { Text("Mennyiség") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(draft) },
+                enabled = draft.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentCoral, contentColor = Color(0xFF140A05))
+            ) {
+                Text("Hozzáadás (${draft.size})", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Mégse", color = TextSecondary)
+            }
+        }
+    )
 }
