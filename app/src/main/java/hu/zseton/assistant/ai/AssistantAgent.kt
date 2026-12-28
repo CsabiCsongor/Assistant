@@ -134,15 +134,18 @@ class AssistantAgent(
         imageDataUrl: String
     ): Pair<List<InventoryItemEntity>, String?> {
         val prompt = """
-            Nézd meg a fotót, és sorold fel a rajta látható termékeket az otthoni készlethez.
-            Olvasd el a csomagolások feliratait és számold meg a darabszámot (pl. "2 db (500 ml)", "1 csomag", "fél flakon").
+            Nézd meg alaposan a fotót, és sorold fel a rajta látható termékeket az otthoni készlethez.
+            FONTOS A MENNYISÉGEKNÉL:
+            - Számold meg pontosan egyesével, hány darab/csomag/flakon/doboz látható minden egyes termékből!
+            - Olvasd le a csomagolás kiszerelését is, ha látszik (pl. "4 db (4x100 g)", "2 flakon (2x500 ml)", "1 csomag (1 kg)", "1 db, kb. félig").
+            - Ha több ugyanolyan termék van egymás mellett vagy mögött, egyetlen tételként add meg a pontos darabszámmal!
             Minden terméknél add meg:
-            - "name": magyar terméknév
+            - "name": pontos magyar terméknév (márkával/típussal ha látszik)
             - "category": főkategória ("Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb")
             - "subcategory": alkategória (pl. "Sós nasi", "Édesség", "Fürdés", "Hajápolás", "Szájápolás", "Köret", "Sütés", "Üdítő")
-            - "quantity": darabszám és becsült mennyiség (pl. "2 db", "kb. 1 kg", "fél flakon")
+            - "quantity": pontos darabszám és kiszerelés magyarul (pl. "4 db", "2 csomag (kb. 1 kg)", "1 flakon (kb. félig)")
             - "status": "eleg" (van bőven), "keves" (fogytán), vagy "elfogyott" (üres)
-            Válaszolj KIZÁRÓLAG érvényes JSON tömbbel! Példa: [{"name":"Rizs","category":"Alapélelmiszer","subcategory":"Köret","quantity":"1 kg","status":"eleg"}]
+            Válaszolj KIZÁRÓLAG érvényes JSON tömbbel!
         """.trimIndent()
 
         val contentArr = JSONArray()
