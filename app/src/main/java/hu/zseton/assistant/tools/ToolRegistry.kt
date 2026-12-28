@@ -26,358 +26,103 @@ class ToolRegistry(
     private val googleClient: GoogleWorkspaceClient,
     private val ttsManager: TtsManager
 ) {
-    fun getToolsSchema(): JSONArray = JSONArray().apply {
-        // ---- TASKS / PROMPT-DRIVEN WATCHERS ----
-        put(toolDef(
-            name = "create_task",
-            description = "Létrehoz egy automatikus, háttérben figyelt feladatot a Feladatok listába (be/kikapcsolható kapcsolóval). Használd bármilyen helyszínhez, közeli helyhez (pl. Pólus Center, kisbolt), időponthoz, értesítéshez, Wi-Fi-hez vagy akkumulátorhoz kötött kérésnél.",
-            properties = JSONObject()
-                .put("title", prop("string", "Rövid, letisztult cím (pl. 'Pólus Center értesítés')"))
-                .put("description", prop("string", "Az eredeti felhasználói prompt vagy rövid leírás"))
-                .put("enabled", prop("boolean", "Aktív legyen-e azonnal (alapértelmezett: true)"))
-                .put("trigger_type", propEnum(
-                    listOf(
-                        TriggerTypes.LOCATION_GEOFENCE,
-                        TriggerTypes.NEARBY_POI,
-                        TriggerTypes.SCHEDULE_DAILY,
-                        TriggerTypes.SCHEDULE_INTERVAL,
-                        TriggerTypes.SCHEDULE_ONCE,
-                        TriggerTypes.NOTIFICATION,
-                        TriggerTypes.WIFI_CONNECTED,
-                        TriggerTypes.BATTERY_LEVEL,
-                        TriggerTypes.MANUAL
-                    ),
-                    "Kiváltó típus. Konkrét hely/üzletközpont/cím esetén (pl. 'Pólus Center', 'Otthon', 'Westend') használd a LOCATION_GEOFENCE típust place_name mezővel! Általános helytípusnál (pl. bármely kisbolt, gyógyszertár, benzinkút) használd a NEARBY_POI típust."
-                ))
-                .put("trigger_config", prop("object", """Kiváltó paraméterek JSON objektuma:
-- LOCATION_GEOFENCE: {"place_name":"Pólus Center, Budapest","radius_meters":350,"on_enter":true}
-- NEARBY_POI: {"poi_category":"kisbolt","keywords":["spar","coop","lidl"],"radius_meters":250}
-- SCHEDULE_DAILY: {"hour":8,"minute":0}
-- SCHEDULE_INTERVAL: {"interval_minutes":60}
-- SCHEDULE_ONCE: {"trigger_at_iso":"2026-12-29 09:00"}
-- NOTIFICATION: {"app_contains":"Messenger","text_contains":"sürgős"}
-- WIFI_CONNECTED: {"ssid":"OtthoniWifi"}
-- BATTERY_LEVEL: {"below_percent":20}"""))
-                .put("action_prompt", prop("string", "A pontos feladat/prompt, amit végre kell hajtani aktiváláskor."))
-                .put("cooldown_minutes", prop("integer", "Minimum szünet két riasztás között percben (alapértelmezett: 60)"))
-                .put("notify_user", prop("boolean", "Küldjön-e interaktív értesítést (alapértelmezett: true)"))
-                .put("speak_aloud", prop("boolean", "Felolvassa-e hangosan (alapértelmezett: false)")),
-            required = listOf("title", "trigger_type", "action_prompt")
-        ))
+    /**
+     * Token-efficient dynamic tool selector: only sends tool schemas relevant to the message
+     * so input tokens stay ~300-800 instead of 5000+.
+     */
+    fun getToolsSchemaForText(text: String, includeAllTaskTools: Boolean = false): JSONArray {
+        val t = text.lowercase(Locale.getDefault())
+        val arr = JSONArray()
 
-        put(toolDef(
-            name = "list_tasks",
-            description = "Kilistázza az összes feladatot és azok aktív/inaktív állapotát.",
-            properties = JSONObject()
-        ))
+        // Always-small core: create_task + search_phone_notes + get_current_location
+        if (includeAllTaskTools || containsAny(t, "ha ", "amikor", "közel", "kozel", "figyel", "feladat", "minden ", "reggel", "este", "értesít", "ertesit", "szólj", "szolj", "kapcsold", "töröl", "torol")) {
+            arr.put(toolDef("create_task", "Create background watcher task.", JSONObject()
+                .put("title", p("string"))
+                .put("description", p("string"))
+                .put("trigger_type", pEnum(listOf(
+                    TriggerTypes.LOCATION_GEOFENCE, TriggerTypes.NEARBY_POI,
+                    TriggerTypes.SCHEDULE_DAILY, TriggerTypes.SCHEDULE_INTERVAL,
+                    TriggerTypes.SCHEDULE_ONCE, TriggerTypes.NOTIFICATION,
+                    TriggerTypes.WIFI_CONNECTED, TriggerTypes.BATTERY_LEVEL, TriggerTypes.MANUAL
+                )))
+                .put("trigger_config", p("object", "place_name/radius_meters/on_enter | poi_category/radius_meters | hour/minute | interval_minutes | app_contains/text_contains | ssid | below_percent"))
+                .put("action_prompt", p("string")),
+                listOf("title", "trigger_type", "action_prompt")))
+            arr.put(toolDef("list_tasks", "List tasks.", JSONObject()))
+            arr.put(toolDef("toggle_task", "Enable/disable task.", JSONObject()
+                .put("title", p("string")).put("enabled", p("boolean")), listOf("enabled")))
+            arr.put(toolDef("delete_task", "Delete task.", JSONObject().put("title", p("string"))))
+        }
 
-        put(toolDef(
-            name = "toggle_task",
-            description = "Be- vagy kikapcsol egy feladatot ID vagy cím alapján.",
-            properties = JSONObject()
-                .put("task_id", prop("integer", "Feladat ID"))
-                .put("title", prop("string", "Feladat címe"))
-                .put("enabled", prop("boolean", "true = aktív, false = kikapcsolva")),
-            required = listOf("enabled")
-        ))
+        if (containsAny(t, "jegyzet", "lista", "felírt", "felirt", "fájl", "fajl", "dokumentum")) {
+            arr.put(toolDef("search_phone_notes", "Search phone Notes app.", JSONObject().put("query", p("string"))))
+            arr.put(toolDef("open_phone_notes_app", "Open phone Notes app.", JSONObject()))
+            arr.put(toolDef("list_device_files", "List storage dir.", JSONObject().put("path", p("string"))))
+            arr.put(toolDef("read_device_file", "Read text file.", JSONObject().put("path", p("string")), listOf("path")))
+        }
 
-        put(toolDef(
-            name = "delete_task",
-            description = "Töröl egy feladatot ID vagy cím alapján.",
-            properties = JSONObject()
-                .put("task_id", prop("integer", "Feladat ID"))
-                .put("title", prop("string", "Feladat címe"))
-        ))
+        if (containsAny(t, "gmail", "email", "e-mail", "levél", "level", "üzenet", "uzenet", "mail")) {
+            arr.put(toolDef("gmail_search", "Search Gmail.", JSONObject().put("query", p("string")).put("max_results", p("integer"))))
+            arr.put(toolDef("gmail_read", "Read Gmail by id.", JSONObject().put("message_id", p("string")), listOf("message_id")))
+            arr.put(toolDef("gmail_send", "Send Gmail.", JSONObject().put("to", p("string")).put("subject", p("string")).put("body", p("string")), listOf("to", "subject", "body")))
+        }
 
-        // ---- PHONE NOTES APP & FILES ----
-        put(toolDef(
-            name = "search_phone_notes",
-            description = "Keres a telefon saját Jegyzetek alkalmazásának jegyzeteiben (Xiaomi Jegyzetek / Google Keep / Samsung Notes) és a tárhely szöveges fájljaiban. Üres query esetén minden elérhető jegyzetet visszaad.",
-            properties = JSONObject()
-                .put("query", prop("string", "Keresett szó (pl. 'bevásárló', 'teendő', vagy '' az összeshez)"))
-        ))
+        if (containsAny(t, "naptár", "naptar", "esemény", "esemeny", "találkozó", "talalkozo", "program", "holnap", "ma ", "hét")) {
+            arr.put(toolDef("google_calendar_list", "List calendar events.", JSONObject().put("days_ahead", p("integer"))))
+            arr.put(toolDef("google_calendar_create", "Create calendar event.", JSONObject()
+                .put("title", p("string")).put("start_iso", p("string", "yyyy-MM-dd HH:mm")).put("duration_minutes", p("integer")).put("location", p("string")),
+                listOf("title", "start_iso")))
+        }
 
-        put(toolDef(
-            name = "open_phone_notes_app",
-            description = "Megnyitja a telefon saját Jegyzetek alkalmazását.",
-            properties = JSONObject()
-        ))
+        if (containsAny(t, "sheet", "táblázat", "tablazat", "drive", "excel", "google task", "teendő", "teendo")) {
+            arr.put(toolDef("google_drive_search", "Search Google Drive.", JSONObject().put("query", p("string")), listOf("query")))
+            arr.put(toolDef("google_sheets_read", "Read Sheet range.", JSONObject().put("spreadsheet_id", p("string")).put("range", p("string")), listOf("spreadsheet_id")))
+            arr.put(toolDef("google_sheets_append", "Append row to Sheet.", JSONObject()
+                .put("spreadsheet_id", p("string")).put("range", p("string"))
+                .put("values", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))),
+                listOf("spreadsheet_id", "values")))
+            arr.put(toolDef("google_tasks_list", "List Google Tasks.", JSONObject()))
+            arr.put(toolDef("google_tasks_create", "Create Google Task.", JSONObject().put("title", p("string")).put("notes", p("string")), listOf("title")))
+        }
 
-        put(toolDef(
-            name = "list_device_files",
-            description = "Kilistázza a telefon tárhelyének egy mappáját (pl. 'Documents', 'Download').",
-            properties = JSONObject()
-                .put("path", prop("string", "Relatív mappaútvonal"))
-        ))
+        if (containsAny(t, "hol vagyok", "hely", "gps", "közel", "kozel", "bolt", "patika", "kávé", "étterem", "etterem", "benzin", "navigá", "naviga", "útvonal", "utvonal", "időjárás", "idojaras", "fok", "eső", "eso")) {
+            arr.put(toolDef("get_current_location", "Get GPS & address.", JSONObject()))
+            arr.put(toolDef("search_nearby_places", "Find nearby places.", JSONObject().put("category_or_query", p("string")).put("radius_meters", p("integer")), listOf("category_or_query")))
+            arr.put(toolDef("save_named_place", "Save named place.", JSONObject().put("name", p("string")).put("address", p("string")), listOf("name")))
+            arr.put(toolDef("get_weather", "Get weather.", JSONObject().put("city", p("string"))))
+            arr.put(toolDef("open_url_or_navigation", "Open URL or GPS navigation.", JSONObject().put("target", p("string")).put("is_navigation", p("boolean")), listOf("target")))
+        }
 
-        put(toolDef(
-            name = "read_device_file",
-            description = "Elolvas egy szöveges fájlt a készülék tárhelyéről.",
-            properties = JSONObject()
-                .put("path", prop("string", "Fájl elérési útja")),
-            required = listOf("path")
-        ))
+        if (containsAny(t, "hív", "hiv", "telefon", "sms", "névjegy", "nevjegy", "szám", "szam")) {
+            arr.put(toolDef("search_contacts", "Search contacts.", JSONObject().put("query", p("string")), listOf("query")))
+            arr.put(toolDef("make_phone_call", "Call phone number.", JSONObject().put("phone_number", p("string")), listOf("phone_number")))
+            arr.put(toolDef("send_sms", "Send SMS.", JSONObject().put("phone_number", p("string")).put("message", p("string")), listOf("phone_number", "message")))
+        }
 
-        // ---- GOOGLE WORKSPACE (GMAIL, CALENDAR, SHEETS, DRIVE, TASKS) ----
-        put(toolDef(
-            name = "gmail_search",
-            description = "Keres a csatlakoztatott Google fiók Gmail levelei között (pl. 'is:unread', 'from:anna', 'számla').",
-            properties = JSONObject()
-                .put("query", prop("string", "Gmail keresőkifejezés (alapértelmezett: 'in:inbox')"))
-                .put("max_results", prop("integer", "Max találatok száma (1..15)"))
-        ))
+        if (containsAny(t, "zseblámpa", "zseblampa", "vaku", "hangerő", "hangero", "némít", "nemit", "rezg", "fényerő", "fenyero", "ébreszt", "ebreszt", "időzít", "idozit", "nyisd", "indít", "indit", "akku", "wifi", "wi-fi", "állapot", "allapot", "értesít", "ertesit", "képernyő", "kepernyo", "olvasd fel")) {
+            arr.put(toolDef("get_device_status", "Get battery/wifi/volume/time.", JSONObject()))
+            arr.put(toolDef("toggle_flashlight", "Flashlight on/off.", JSONObject().put("enabled", p("boolean")), listOf("enabled")))
+            arr.put(toolDef("set_volume", "Set volume 0..100.", JSONObject().put("stream", p("string")).put("percent", p("integer")), listOf("stream", "percent")))
+            arr.put(toolDef("set_ringer_mode", "normal/vibrate/silent.", JSONObject().put("mode", p("string")), listOf("mode")))
+            arr.put(toolDef("set_brightness", "Brightness 1..100.", JSONObject().put("percent", p("integer")), listOf("percent")))
+            arr.put(toolDef("set_alarm", "Set alarm.", JSONObject().put("hour", p("integer")).put("minute", p("integer")).put("message", p("string")), listOf("hour", "minute")))
+            arr.put(toolDef("set_timer", "Start timer.", JSONObject().put("seconds", p("integer")).put("message", p("string")), listOf("seconds")))
+            arr.put(toolDef("launch_app", "Launch app by name.", JSONObject().put("app_name", p("string")), listOf("app_name")))
+            arr.put(toolDef("send_notification", "Show interactive notification.", JSONObject().put("title", p("string")).put("message", p("string")), listOf("title", "message")))
+            arr.put(toolDef("get_recent_notifications", "Read recent notifications.", JSONObject().put("limit", p("integer"))))
+            arr.put(toolDef("get_screen_text", "Read screen text.", JSONObject()))
+            arr.put(toolDef("speak_text", "Speak text aloud.", JSONObject().put("text", p("string")), listOf("text")))
+        }
 
-        put(toolDef(
-            name = "gmail_read",
-            description = "Kiolvassa egy konkrét Gmail levél teljes tartalmát az ID-ja alapján.",
-            properties = JSONObject()
-                .put("message_id", prop("string", "Gmail üzenet ID")),
-            required = listOf("message_id")
-        ))
+        if (containsAny(t, "keress", "google", "mi az", "ki az", "hír", "hir", "árfolyam", "arfolyam", "web", "neten")) {
+            arr.put(toolDef("web_search", "Search the web.", JSONObject().put("query", p("string")), listOf("query")))
+        }
 
-        put(toolDef(
-            name = "gmail_send",
-            description = "Emailt küld a felhasználó Gmail fiókjából.",
-            properties = JSONObject()
-                .put("to", prop("string", "Címzett email címe"))
-                .put("subject", prop("string", "Tárgy"))
-                .put("body", prop("string", "Üzenet szövege")),
-            required = listOf("to", "subject", "body")
-        ))
-
-        put(toolDef(
-            name = "google_calendar_list",
-            description = "Lekéri a következő napok eseményeit a Google Naptárból (vagy a telefon naptárából ha a Google fiók nincs csatolva).",
-            properties = JSONObject()
-                .put("days_ahead", prop("integer", "Hány napra előre (alapértelmezett: 7)"))
-        ))
-
-        put(toolDef(
-            name = "google_calendar_create",
-            description = "Új eseményt hoz létre a Google Naptárban (vagy a telefon naptárában).",
-            properties = JSONObject()
-                .put("title", prop("string", "Esemény címe"))
-                .put("start_iso", prop("string", "Kezdés: 'yyyy-MM-dd HH:mm'"))
-                .put("duration_minutes", prop("integer", "Időtartam percben (alapértelmezett: 60)"))
-                .put("location", prop("string", "Helyszín (opcionális)"))
-                .put("description", prop("string", "Leírás (opcionális)")),
-            required = listOf("title", "start_iso")
-        ))
-
-        put(toolDef(
-            name = "google_drive_search",
-            description = "Keres a Google Drive fájlok között (Google Sheets táblázatok, Docs dokumentumok ID-jának megkereséséhez).",
-            properties = JSONObject()
-                .put("query", prop("string", "Fájlnév részlet")),
-            required = listOf("query")
-        ))
-
-        put(toolDef(
-            name = "google_sheets_read",
-            description = "Kiolvassa egy Google Sheets táblázat adott cellatartományát.",
-            properties = JSONObject()
-                .put("spreadsheet_id", prop("string", "Google Sheet fájl ID (google_drive_search-ből)"))
-                .put("range", prop("string", "Tartomány pl. 'A1:F30' vagy 'Munkalap1!A1:E20'")),
-            required = listOf("spreadsheet_id")
-        ))
-
-        put(toolDef(
-            name = "google_sheets_append",
-            description = "Új sort fűz hozzá egy Google Sheets táblázathoz.",
-            properties = JSONObject()
-                .put("spreadsheet_id", prop("string", "Google Sheet fájl ID"))
-                .put("range", prop("string", "Tartomány pl. 'A1' vagy 'Munkalap1!A1'"))
-                .put("values", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "Az új sor celláinak listája")),
-            required = listOf("spreadsheet_id", "values")
-        ))
-
-        put(toolDef(
-            name = "google_tasks_list",
-            description = "Kilistázza az aktív Google Tasks teendőket.",
-            properties = JSONObject()
-        ))
-
-        put(toolDef(
-            name = "google_tasks_create",
-            description = "Új teendőt ad a Google Tasks listához.",
-            properties = JSONObject()
-                .put("title", prop("string", "Teendő neve"))
-                .put("notes", prop("string", "Megjegyzés (opcionális)")),
-            required = listOf("title")
-        ))
-
-        // ---- LOCATION, PLACES & WEATHER ----
-        put(toolDef(
-            name = "get_current_location",
-            description = "Lekéri a telefon aktuális GPS koordinátáit és címét.",
-            properties = JSONObject()
-        ))
-
-        put(toolDef(
-            name = "search_nearby_places",
-            description = "Megkeresi a jelenlegi pozíció közelében lévő helyeket (pl. kisbolt, gyógyszertár, benzinkút, kávézó).",
-            properties = JSONObject()
-                .put("category_or_query", prop("string", "Helytípus vagy név"))
-                .put("radius_meters", prop("integer", "Sugár méterben (alapértelmezett: 500)")),
-            required = listOf("category_or_query")
-        ))
-
-        put(toolDef(
-            name = "save_named_place",
-            description = "Elment egy elnevezett helyszínt (pl. Otthon, Munkahely).",
-            properties = JSONObject()
-                .put("name", prop("string", "Hely neve"))
-                .put("address", prop("string", "Cím (üres = aktuális GPS)"))
-                .put("radius_meters", prop("integer", "Sugár méterben (alapértelmezett: 150)")),
-            required = listOf("name")
-        ))
-
-        put(toolDef(
-            name = "get_weather",
-            description = "Lekéri az aktuális időjárást a jelenlegi pozícióra vagy adott városra.",
-            properties = JSONObject()
-                .put("city", prop("string", "Város neve (opcionális)"))
-        ))
-
-        // ---- DEVICE CONTROL ----
-        put(toolDef(
-            name = "get_device_status",
-            description = "Lekéri a telefon állapotát: idő, akkumulátor, Wi-Fi, hangerő, fényerő.",
-            properties = JSONObject()
-        ))
-
-        put(toolDef(
-            name = "toggle_flashlight",
-            description = "Be- vagy kikapcsolja a zseblámpát.",
-            properties = JSONObject()
-                .put("enabled", prop("boolean", "true = be, false = ki")),
-            required = listOf("enabled")
-        ))
-
-        put(toolDef(
-            name = "set_volume",
-            description = "Beállítja a hangerőt (media / ring / alarm / notification).",
-            properties = JSONObject()
-                .put("stream", prop("string", "media / ring / alarm / notification"))
-                .put("percent", prop("integer", "0..100")),
-            required = listOf("stream", "percent")
-        ))
-
-        put(toolDef(
-            name = "set_ringer_mode",
-            description = "Átállítja a csengési módot (normal / vibrate / silent).",
-            properties = JSONObject()
-                .put("mode", prop("string", "normal / vibrate / silent")),
-            required = listOf("mode")
-        ))
-
-        put(toolDef(
-            name = "set_brightness",
-            description = "Beállítja a képernyő fényerejét (1..100%).",
-            properties = JSONObject()
-                .put("percent", prop("integer", "1..100")),
-            required = listOf("percent")
-        ))
-
-        put(toolDef(
-            name = "search_contacts",
-            description = "Keres a telefon névjegyei között.",
-            properties = JSONObject()
-                .put("query", prop("string", "Név részlet")),
-            required = listOf("query")
-        ))
-
-        put(toolDef(
-            name = "make_phone_call",
-            description = "Hívást indít.",
-            properties = JSONObject()
-                .put("phone_number", prop("string", "Telefonszám")),
-            required = listOf("phone_number")
-        ))
-
-        put(toolDef(
-            name = "send_sms",
-            description = "SMS-t küld.",
-            properties = JSONObject()
-                .put("phone_number", prop("string", "Telefonszám"))
-                .put("message", prop("string", "Üzenet")),
-            required = listOf("phone_number", "message")
-        ))
-
-        put(toolDef(
-            name = "set_alarm",
-            description = "Ébresztőt állít be.",
-            properties = JSONObject()
-                .put("hour", prop("integer", "Óra 0..23"))
-                .put("minute", prop("integer", "Perc 0..59"))
-                .put("message", prop("string", "Címke")),
-            required = listOf("hour", "minute")
-        ))
-
-        put(toolDef(
-            name = "set_timer",
-            description = "Időzítőt indít.",
-            properties = JSONObject()
-                .put("seconds", prop("integer", "Másodperc"))
-                .put("message", prop("string", "Név")),
-            required = listOf("seconds")
-        ))
-
-        put(toolDef(
-            name = "launch_app",
-            description = "Megnyit egy telepített alkalmazást név alapján.",
-            properties = JSONObject()
-                .put("app_name", prop("string", "Alkalmazás neve")),
-            required = listOf("app_name")
-        ))
-
-        put(toolDef(
-            name = "open_url_or_navigation",
-            description = "Weboldalt nyit meg vagy GPS navigációt indít.",
-            properties = JSONObject()
-                .put("target", prop("string", "URL vagy úticél"))
-                .put("is_navigation", prop("boolean", "true = navigáció, false = weboldal")),
-            required = listOf("target")
-        ))
-
-        put(toolDef(
-            name = "send_notification",
-            description = "Interaktív értesítést és Dynamic Island buborékot jelenít meg a telefonon.",
-            properties = JSONObject()
-                .put("title", prop("string", "Cím"))
-                .put("message", prop("string", "Üzenet")),
-            required = listOf("title", "message")
-        ))
-
-        put(toolDef(
-            name = "get_recent_notifications",
-            description = "Kiolvassa a telefonra érkezett legutóbbi értesítéseket.",
-            properties = JSONObject()
-                .put("limit", prop("integer", "Darabszám (alapértelmezett: 15)"))
-        ))
-
-        put(toolDef(
-            name = "get_screen_text",
-            description = "Kiolvassa a telefon képernyőjén látható szövegeket.",
-            properties = JSONObject()
-        ))
-
-        put(toolDef(
-            name = "speak_text",
-            description = "Hangosan felolvas egy szöveget.",
-            properties = JSONObject()
-                .put("text", prop("string", "Szöveg")),
-            required = listOf("text")
-        ))
-
-        put(toolDef(
-            name = "web_search",
-            description = "Internetes információkeresés.",
-            properties = JSONObject()
-                .put("query", prop("string", "Keresőkifejezés")),
-            required = listOf("query")
-        ))
+        return arr
     }
+
+    private fun containsAny(text: String, vararg needles: String): Boolean =
+        needles.any { text.contains(it) }
 
     suspend fun execute(name: String, argsJson: String): Pair<Boolean, String> {
         val args = try {
@@ -452,12 +197,12 @@ class ToolRegistry(
                         title = args.optString("title", "Asszisztens"),
                         message = args.optString("message", "")
                     )
-                    "Interaktív értesítés elküldve."
+                    "Értesítés elküldve."
                 }
                 "get_recent_notifications" -> execGetRecentNotifications(args)
                 "get_screen_text" -> {
                     AssistantAccessibilityService.instance?.readScreenText()
-                        ?: "A Kisegítő szolgáltatás nincs bekapcsolva a Beállításokban."
+                        ?: "A Kisegítő szolgáltatás nincs bekapcsolva."
                 }
                 "speak_text" -> {
                     ttsManager.speak(args.optString("text", ""))
@@ -468,7 +213,7 @@ class ToolRegistry(
             }
             true to output
         } catch (e: Exception) {
-            false to (e.message ?: "Hiba történt a művelet közben.")
+            false to (e.message ?: "Hiba történt.")
         }
     }
 
@@ -522,8 +267,6 @@ class ToolRegistry(
             put("task_id", id)
             put("title", title)
             put("enabled", enabled)
-            put("trigger_type", triggerType)
-            put("trigger_config", configObj)
         }.toString()
     }
 
@@ -536,7 +279,6 @@ class ToolRegistry(
                 put("title", t.title)
                 put("enabled", t.enabled)
                 put("trigger_type", t.triggerType)
-                put("action_prompt", t.actionPrompt)
             })
         }
         return arr.toString()
@@ -551,7 +293,7 @@ class ToolRegistry(
             ?: return "Nem találtam ilyen feladatot."
         db.taskDao().setEnabled(target.id, enabled)
         AssistantMonitorService.syncWithTasks(context)
-        return "Feladat '${target.title}' állapota: ${if (enabled) "aktív" else "szüneteltetve"}."
+        return "Feladat '${target.title}': ${if (enabled) "aktív" else "szüneteltetve"}."
     }
 
     private suspend fun execDeleteTask(args: JSONObject): String {
@@ -577,7 +319,7 @@ class ToolRegistry(
     private suspend fun execCalendarCreate(args: JSONObject): String {
         val title = args.optString("title", "Esemény")
         val startMs = parseIsoDateTime(args.optString("start_iso"))
-            ?: return "Hibás dátumformátum ('yyyy-MM-dd HH:mm' szükséges)."
+            ?: return "Hibás dátumformátum ('yyyy-MM-dd HH:mm')."
         val duration = args.optInt("duration_minutes", 60)
         val location = args.optString("location", "")
         val desc = args.optString("description", "")
@@ -599,33 +341,21 @@ class ToolRegistry(
     }
 
     private suspend fun execGetLocation(): String {
-        if (!locationHelper.hasLocationPermission()) {
-            return "Nincs helymeghatározási engedély."
-        }
-        val loc = locationHelper.getBestCurrentLocation()
-            ?: return "Nem sikerült lekérni a GPS pozíciót."
+        if (!locationHelper.hasLocationPermission()) return "Nincs helymeghatározási engedély."
+        val loc = locationHelper.getBestCurrentLocation() ?: return "Nem érhető el GPS pozíció."
         val address = locationHelper.reverseGeocode(loc.latitude, loc.longitude)
-        return JSONObject().apply {
-            put("latitude", loc.latitude)
-            put("longitude", loc.longitude)
-            put("address", address)
-        }.toString()
+        return JSONObject().put("lat", loc.latitude).put("lon", loc.longitude).put("address", address).toString()
     }
 
     private suspend fun execSearchNearby(args: JSONObject): String {
         if (!locationHelper.hasLocationPermission()) return "Nincs helymeghatározási engedély."
         val loc = locationHelper.getBestCurrentLocation() ?: return "Nem érhető el GPS pozíció."
-        val query = args.optString("category_or_query", "kisbolt")
+        val query = args.optString("category_or_query", "bolt")
         val radius = args.optInt("radius_meters", 500)
         val places = locationHelper.searchNearbyPlaces(loc.latitude, loc.longitude, query, radius)
         val arr = JSONArray()
         for (p in places) {
-            arr.put(JSONObject().apply {
-                put("name", p.name)
-                put("category", p.category)
-                put("distance_meters", p.distanceMeters)
-                put("address", p.address)
-            })
+            arr.put(JSONObject().put("name", p.name).put("cat", p.category).put("dist_m", p.distanceMeters).put("addr", p.address))
         }
         return if (arr.length() == 0) "Nem található '$query' $radius m-en belül." else arr.toString()
     }
@@ -641,13 +371,7 @@ class ToolRegistry(
         }
         val resolvedAddr = addressInput.ifBlank { locationHelper.reverseGeocode(geo.latitude, geo.longitude) }
         db.savedPlaceDao().insert(
-            SavedPlaceEntity(
-                name = name,
-                address = resolvedAddr,
-                latitude = geo.latitude,
-                longitude = geo.longitude,
-                radiusMeters = radius
-            )
+            SavedPlaceEntity(name = name, address = resolvedAddr, latitude = geo.latitude, longitude = geo.longitude, radiusMeters = radius)
         )
         return "Hely elmentve: '$name' ($resolvedAddr)."
     }
@@ -665,26 +389,19 @@ class ToolRegistry(
     }
 
     private fun execGetRecentNotifications(args: JSONObject): String {
-        if (!AssistantNotificationListener.isConnected) {
-            return "Az Értesítésfigyelő nincs engedélyezve a Beállításokban."
-        }
-        val limit = args.optInt("limit", 15).coerceIn(1, 50)
+        if (!AssistantNotificationListener.isConnected) return "Az Értesítésfigyelő nincs engedélyezve."
+        val limit = args.optInt("limit", 10).coerceIn(1, 30)
         val list = AssistantNotificationListener.getRecent(limit)
         val fmt = SimpleDateFormat("HH:mm", Locale("hu", "HU"))
         val arr = JSONArray()
         for (n in list) {
-            arr.put(JSONObject().apply {
-                put("app", n.appName)
-                put("title", n.title)
-                put("text", n.text)
-                put("time", fmt.format(Date(n.timestamp)))
-            })
+            arr.put(JSONObject().put("app", n.appName).put("title", n.title).put("text", n.text).put("time", fmt.format(Date(n.timestamp))))
         }
         return if (arr.length() == 0) "Nincs rögzített értesítés." else arr.toString()
     }
 
     private fun parseIsoDateTime(input: String): Long? {
-        val patterns = listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss")
+        val patterns = listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss")
         for (p in patterns) {
             try {
                 val d = SimpleDateFormat(p, Locale.US).parse(input.trim())
@@ -695,30 +412,15 @@ class ToolRegistry(
         return null
     }
 
-    private fun toolDef(
-        name: String,
-        description: String,
-        properties: JSONObject,
-        required: List<String> = emptyList()
-    ): JSONObject {
-        val params = JSONObject().apply {
-            put("type", "object")
-            put("properties", properties)
-            if (required.isNotEmpty()) put("required", JSONArray(required))
-        }
-        return JSONObject().apply {
-            put("type", "function")
-            put("function", JSONObject().apply {
-                put("name", name)
-                put("description", description)
-                put("parameters", params)
-            })
-        }
+    private fun toolDef(name: String, desc: String, props: JSONObject, req: List<String> = emptyList()): JSONObject {
+        val params = JSONObject().put("type", "object").put("properties", props)
+        if (req.isNotEmpty()) params.put("required", JSONArray(req))
+        return JSONObject().put("type", "function").put("function", JSONObject().put("name", name).put("description", desc).put("parameters", params))
     }
 
-    private fun prop(type: String, description: String): JSONObject =
-        JSONObject().put("type", type).put("description", description)
+    private fun p(type: String, desc: String? = null): JSONObject =
+        JSONObject().put("type", type).apply { if (!desc.isNullOrBlank()) put("description", desc) }
 
-    private fun propEnum(values: List<String>, description: String): JSONObject =
-        JSONObject().put("type", "string").put("enum", JSONArray(values)).put("description", description)
+    private fun pEnum(values: List<String>): JSONObject =
+        JSONObject().put("type", "string").put("enum", JSONArray(values))
 }

@@ -200,7 +200,13 @@ fun SettingsScreen(
                     )
 
                     OutlinedButton(
-                        onClick = { viewModel.testInteractiveNotificationAndIsland() },
+                        onClick = {
+                            if (!viewModel.testInteractiveNotificationAndIsland()) {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                )
+                            }
+                        },
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, BorderSubtle),
                         modifier = Modifier.fillMaxWidth()

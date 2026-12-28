@@ -23,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -146,7 +144,7 @@ fun TasksScreen(viewModel: MainViewModel) {
                             onValueChange = { promptInput = it },
                             placeholder = {
                                 Text(
-                                    "Pl.: Ha a Pólus közelében vagyok, küldjön egy értesítést",
+                                    "Írd be, mit figyeljen és mit csináljon...",
                                     color = TextSecondary
                                 )
                             },
@@ -215,7 +213,6 @@ fun TasksScreen(viewModel: MainViewModel) {
                 CleanTaskCard(
                     task = task,
                     onToggle = { viewModel.toggleTask(task, it) },
-                    onRunNow = { viewModel.runTaskNow(task) },
                     onDelete = { viewModel.deleteTask(task) }
                 )
             }
@@ -276,7 +273,6 @@ fun TasksScreen(viewModel: MainViewModel) {
 private fun CleanTaskCard(
     task: TaskEntity,
     onToggle: (Boolean) -> Unit,
-    onRunNow: () -> Unit,
     onDelete: () -> Unit
 ) {
     val triggerSummary = remember(task.triggerType, task.triggerConfigJson) {
@@ -352,22 +348,11 @@ private fun CleanTaskCard(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.End
             ) {
-                OutlinedButton(
-                    onClick = onRunNow,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BorderSubtle),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Futtatás", color = TextPrimary, style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.weight(1f))
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Törlés", tint = TextSecondary)
                 }

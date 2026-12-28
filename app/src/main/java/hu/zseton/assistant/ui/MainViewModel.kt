@@ -115,17 +115,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun runTaskNow(task: TaskEntity) {
-        viewModelScope.launch(Dispatchers.IO) {
-            _snackbarMessage.value = "Futtatás: ${task.title}..."
-            container.agent.executeAutonomousTask(
-                task = task,
-                triggerContext = "Kézi futtatás",
-                manualTest = true
-            )
-        }
-    }
-
     fun syncMonitorService() {
         viewModelScope.launch(Dispatchers.IO) {
             AssistantMonitorService.syncWithTasks(app)
@@ -181,13 +170,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- INTERACTIVE NOTIFICATION & DYNAMIC ISLAND TEST ----
 
-    fun testInteractiveNotificationAndIsland() {
+    fun testInteractiveNotificationAndIsland(): Boolean {
+        if (!android.provider.Settings.canDrawOverlays(app)) {
+            _snackbarMessage.value = "Engedélyezd a 'Megjelenítés más alkalmazások felett' jogosultságot a Dynamic Islandhez!"
+            return false
+        }
         NotificationHelper.showInteractiveAlert(
             context = app,
             title = "Asszisztens",
-            message = "Interaktív értesítés és Dynamic Island aktív. Válaszolhatsz közvetlenül az értesítésből is.",
+            message = "Dynamic Island és interaktív értesítés aktív.",
             showIsland = true
         )
+        return true
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {

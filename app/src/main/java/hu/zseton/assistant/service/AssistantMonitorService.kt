@@ -383,7 +383,7 @@ class AssistantMonitorService : Service() {
         scope.launch {
             try {
                 val app = application as AssistantApplication
-                app.container.agent.executeAutonomousTask(task, triggerContext, manualTest = false)
+                app.container.agent.executeAutonomousTask(task, triggerContext)
             } catch (_: Exception) {
             } finally {
                 executingTasks.remove(task.id)

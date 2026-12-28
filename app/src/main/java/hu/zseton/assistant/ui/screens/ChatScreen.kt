@@ -156,36 +156,10 @@ fun ChatScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Kérdezz bármit, vagy adj meg egy háttérben figyelt feladatot.",
+                        text = "Kérdezz bármit, vagy írj be egy feladatot.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
-                    Spacer(Modifier.height(24.dp))
-
-                    val examples = listOf(
-                        "Ha a Pólus közelében vagyok, küldj egy értesítést",
-                        "Mi van ma a naptáramban és a Gmailben?",
-                        "Nézd meg a jegyzeteimet a telefonon"
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        examples.forEach { prompt ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = SurfaceDark,
-                                border = BorderStroke(1.dp, BorderSubtle),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { viewModel.sendChatMessage(prompt) }
-                            ) {
-                                Text(
-                                    text = prompt,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-                                )
-                            }
-                        }
-                    }
                 }
             } else {
                 LazyColumn(
