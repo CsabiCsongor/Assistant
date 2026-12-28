@@ -135,14 +135,14 @@ class AssistantAgent(
     ): Pair<Boolean, String> {
         val prompt = """
             Elemezd ezt a fotót az otthoni készlethez.
-            Sorold fel az összes jól felismerhető terméket (élelmiszer, fűszer, ital, tisztálkodási szer, tisztítószer stb.).
+            Sorold fel az összes jól felismerhető terméket (élelmiszer, nasi, ital, fűszer, tisztálkodási szer, tisztítószer stb.).
             Minden terméknél add meg:
-            - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Fogkrém", "Tej")
-            - "location": automatikusan válaszd ki a legmegfelelőbb kategóriát ezek közül: "Spájz", "Hűtő", "Tisztálkodás", "Tisztítószerek", "Egyéb"
+            - "name": rövid, egyértelmű magyar terméknév (pl. "Rizs", "Tusfürdő", "Chips", "Tej")
+            - "location": automatikusan válaszd ki a legmegfelelőbb termékkategóriát ezek közül: "Alapélelmiszer", "Tejtermék", "Zöldség-gyümölcs", "Hús-felvágott", "Nasi", "Ital", "Fűszer", "Tisztálkodási szer", "Tisztítószer", "Egyéb"
             - "quantity": becsült mennyiség magyarul (pl. "kb. 1,5 kg (2 csomag)", "fél flakon", "majdnem üres", "1 doboz")
             - "status": pontosan az egyik: "eleg" (van bőven, most nem kell venni), "keves" (fogytán van, érdemes venni), "elfogyott" (üres vagy utolsó adag, sürgősen kell)
             Válaszolj KIZÁRÓLAG érvényes JSON tömbbel, minden más szöveg és markdown nélkül!
-            Példa: [{"name":"Rizs","location":"Spájz","quantity":"kb. 1,5 kg","status":"eleg"}]
+            Példa: [{"name":"Rizs","location":"Alapélelmiszer","quantity":"kb. 1,5 kg","status":"eleg"},{"name":"Chips","location":"Nasi","quantity":"1 bontatlan zacskó","status":"eleg"},{"name":"Tusfürdő","location":"Tisztálkodási szer","quantity":"kevés maradt","status":"keves"}]
         """.trimIndent()
 
         val contentArr = JSONArray()
