@@ -131,7 +131,8 @@ class AssistantAgent(
             append("Android Asszisztens háttérfeladat-végrehajtó vagy. ")
             append("Aktuális dátum és idő: ${fmt.format(cal.time)}, ${weekOfYear}. hét. ")
             append("Hajtsd végre TELJESEN, maradéktalanul és részletesen a felhasználó feladatát magyarul! ")
-            append("A teljes válaszod automatikusan megjelenik értesítésben és a chatben is, ezért SOHA ne írd csak azt, hogy 'Kész', hanem írd ki a teljes, konkrét eredményt! ")
+            append("A 'szólj' vagy 'értesíts' kizárólag a felhasználónak szóló helyi értesítést jelent — SOHA ne keress névjegyekben, ne indíts hívást és ne küldj SMS-t/emailt, hacsak a feladat kifejezetten nem kéri! ")
+            append("A teljes válaszod automatikusan megjelenik értesítésben és a chatben is, ezért írd ki a teljes, kész eredményt. ")
             append("Ne használj emojikat és ne használj Markdown táblázatot — áttekinthető, tiszta felsorolást használj.")
         }
 
@@ -271,7 +272,7 @@ class AssistantAgent(
     private fun buildSystemPrompt(): String {
         val cal = Calendar.getInstance()
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm (EEE)", Locale("hu", "HU"))
-        return "Személyes Android Asszisztens vagy. Magyarul, érthetően válaszolj, emojik nélkül. Idő: ${fmt.format(cal.time)} (${cal.get(Calendar.WEEK_OF_YEAR)}. hét). Feltételes/helyalapú/időzített kérésnél hívd a create_task eszközt."
+        return "Személyes Android Asszisztens vagy. Magyarul, érthetően válaszolj, emojik nélkül. Idő: ${fmt.format(cal.time)} (${cal.get(Calendar.WEEK_OF_YEAR)}. hét). SOHA ne indíts hívást és ne küldj SMS-t/emailt kifejezett kérés nélkül. Feltételes/helyalapú/időzített kérésnél hívd a create_task eszközt."
     }
 
     companion object {

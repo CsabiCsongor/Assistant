@@ -67,13 +67,15 @@ class ToolRegistry(
             arr.put(toolDef("read_device_file", "Read text file.", JSONObject().put("path", p("string")), listOf("path")))
         }
 
-        if (containsAny(t, "gmail", "email", "e-mail", "levél", "level", "üzenet", "uzenet", "mail")) {
+        if (containsAnyWord(t, "gmail", "email", "e-mail", "levelet", "leveleim", "leveleimet", "mail")) {
             arr.put(toolDef("gmail_search", "Search Gmail.", JSONObject().put("query", p("string")).put("max_results", p("integer"))))
             arr.put(toolDef("gmail_read", "Read Gmail by id.", JSONObject().put("message_id", p("string")), listOf("message_id")))
-            arr.put(toolDef("gmail_send", "Send Gmail.", JSONObject().put("to", p("string")).put("subject", p("string")).put("body", p("string")), listOf("to", "subject", "body")))
+            if (!forAutonomousExecution || containsAny(t, "emailt küld", "e-mailt küld", "levelet küld", "küldj email", "küldj e-mail")) {
+                arr.put(toolDef("gmail_send", "Send Gmail.", JSONObject().put("to", p("string")).put("subject", p("string")).put("body", p("string")), listOf("to", "subject", "body")))
+            }
         }
 
-        if (containsAny(t, "naptár", "naptar", "esemény", "esemeny", "találkozó", "talalkozo", "program", "holnap", "ma ", "hét")) {
+        if (containsAny(t, "naptár", "naptar", "esemény", "esemeny", "találkozó", "talalkozo", "programom", "programjaim")) {
             arr.put(toolDef("google_calendar_list", "List calendar events.", JSONObject().put("days_ahead", p("integer"))))
             arr.put(toolDef("google_calendar_create", "Create calendar event.", JSONObject()
                 .put("title", p("string")).put("start_iso", p("string", "yyyy-MM-dd HH:mm")).put("duration_minutes", p("integer")).put("location", p("string")),
@@ -91,7 +93,9 @@ class ToolRegistry(
             arr.put(toolDef("google_tasks_create", "Create Google Task.", JSONObject().put("title", p("string")).put("notes", p("string")), listOf("title")))
         }
 
-        if (containsAny(t, "hol vagyok", "hely", "gps", "közel", "kozel", "bolt", "patika", "kávé", "étterem", "etterem", "benzin", "navigá", "naviga", "útvonal", "utvonal", "időjárás", "idojaras", "fok", "eső", "eso")) {
+        if (containsAny(t, "hol vagyok", "gps", "időjárás", "idojaras", "navigá", "naviga", "útvonal", "utvonal") ||
+            (!forAutonomousExecution && containsAny(t, "közel", "kozel", "patika", "kávézó", "étterem", "etterem", "benzinkút"))
+        ) {
             arr.put(toolDef("get_current_location", "Get GPS & address.", JSONObject()))
             arr.put(toolDef("search_nearby_places", "Find nearby places.", JSONObject().put("category_or_query", p("string")).put("radius_meters", p("integer")), listOf("category_or_query")))
             arr.put(toolDef("save_named_place", "Save named place.", JSONObject().put("name", p("string")).put("address", p("string")), listOf("name")))
@@ -99,10 +103,19 @@ class ToolRegistry(
             arr.put(toolDef("open_url_or_navigation", "Open URL or GPS navigation.", JSONObject().put("target", p("string")).put("is_navigation", p("boolean")), listOf("target")))
         }
 
-        if (containsAny(t, "hív", "hiv", "telefon", "sms", "névjegy", "nevjegy", "szám", "szam")) {
+        // Strict communication tools: NEVER trigger on substrings like "sorszáma" -> "szám"!
+        // NEVER allow autonomous phone calls!
+        val wantsSms = containsAnyWord(t, "sms", "sms-t", "smst")
+        val wantsCall = !forAutonomousExecution && containsAny(t, "hívd fel", "hivd fel", "telefonál", "telefonal", "hívást indít", "hívj fel", "hivj fel")
+        val wantsContacts = containsAny(t, "névjegy", "nevjegy", "telefonszám", "telefonszam")
+        if (wantsSms || wantsCall || wantsContacts) {
             arr.put(toolDef("search_contacts", "Search contacts.", JSONObject().put("query", p("string")), listOf("query")))
-            arr.put(toolDef("make_phone_call", "Call phone number.", JSONObject().put("phone_number", p("string")), listOf("phone_number")))
-            arr.put(toolDef("send_sms", "Send SMS.", JSONObject().put("phone_number", p("string")).put("message", p("string")), listOf("phone_number", "message")))
+            if (wantsCall) {
+                arr.put(toolDef("make_phone_call", "Call phone number.", JSONObject().put("phone_number", p("string")), listOf("phone_number")))
+            }
+            if (wantsSms) {
+                arr.put(toolDef("send_sms", "Send SMS.", JSONObject().put("phone_number", p("string")).put("message", p("string")), listOf("phone_number", "message")))
+            }
         }
 
         if (containsAny(t, "zseblámpa", "zseblampa", "vaku", "hangerő", "hangero", "némít", "nemit", "rezg", "fényerő", "fenyero", "ébreszt", "ebreszt", "időzít", "idozit", "nyisd", "indít", "indit", "akku", "wifi", "wi-fi", "állapot", "allapot", "képernyő", "kepernyo", "olvasd fel") ||
@@ -133,6 +146,9 @@ class ToolRegistry(
 
     private fun containsAny(text: String, vararg needles: String): Boolean =
         needles.any { text.contains(it) }
+
+    private fun containsAnyWord(text: String, vararg words: String): Boolean =
+        words.any { w -> Regex("(?<![\\p{L}\\p{N}])${Regex.escape(w)}(?![\\p{L}\\p{N}])").containsMatchIn(text) }
 
     suspend fun execute(name: String, argsJson: String): Pair<Boolean, String> {
         val args = try {
