@@ -189,9 +189,9 @@ fun SettingsScreen(
                         color = TextSecondary
                     )
                     Slider(
-                        value = settings.locationPollIntervalSec.toFloat(),
+                        value = settings.locationPollIntervalSec.coerceIn(5, 120).toFloat(),
                         onValueChange = { v -> viewModel.updateSettings { it.copy(locationPollIntervalSec = v.roundToInt()) } },
-                        valueRange = 20f..300f,
+                        valueRange = 5f..120f,
                         colors = SliderDefaults.colors(thumbColor = AccentCoral, activeTrackColor = AccentCoral)
                     )
 

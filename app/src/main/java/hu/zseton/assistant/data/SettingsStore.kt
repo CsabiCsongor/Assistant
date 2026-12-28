@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class AppSettings(
     val ttsEnabled: Boolean = false,
     val dynamicIslandEnabled: Boolean = true,
-    val locationPollIntervalSec: Int = 60,
+    val locationPollIntervalSec: Int = 15,
     val externalNotesTreeUri: String = "",
     // Google Workspace OAuth
     val googleClientId: String = "",
@@ -44,7 +44,7 @@ class SettingsStore(context: Context) {
         return AppSettings(
             ttsEnabled = prefs.getBoolean("tts_enabled", false),
             dynamicIslandEnabled = prefs.getBoolean("dynamic_island_enabled", true),
-            locationPollIntervalSec = prefs.getInt("location_poll_interval_sec", 60).coerceIn(20, 300),
+            locationPollIntervalSec = prefs.getInt("location_poll_interval_sec", 15).coerceIn(5, 120),
             externalNotesTreeUri = prefs.getString("external_notes_tree_uri", "") ?: "",
             googleClientId = prefs.getString("google_client_id", "") ?: "",
             googleEmail = prefs.getString("google_email", "") ?: "",
@@ -59,7 +59,7 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putBoolean("tts_enabled", updated.ttsEnabled)
             .putBoolean("dynamic_island_enabled", updated.dynamicIslandEnabled)
-            .putInt("location_poll_interval_sec", updated.locationPollIntervalSec.coerceIn(20, 300))
+            .putInt("location_poll_interval_sec", updated.locationPollIntervalSec.coerceIn(5, 120))
             .putString("external_notes_tree_uri", updated.externalNotesTreeUri)
             .putString("google_client_id", updated.googleClientId.trim())
             .putString("google_email", updated.googleEmail.trim())

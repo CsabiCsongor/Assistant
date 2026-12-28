@@ -67,11 +67,23 @@ class AssistantMonitorService : Service() {
     @Volatile
     private var lastKnownLocation: Location? = null
     @Volatile
+    private var lastReactiveEvalMs: Long = 0L
+    @Volatile
     private var lastWifiSsid: String? = null
     private var locationListenerRegistered = false
 
     private val locationListener = LocationListener { loc ->
         lastKnownLocation = loc
+        val now = System.currentTimeMillis()
+        if (now - lastReactiveEvalMs >= 3_000L) {
+            lastReactiveEvalMs = now
+            scope.launch {
+                try {
+                    evaluateLocationTasksNow(loc.latitude, loc.longitude)
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private val systemReceiver = object : BroadcastReceiver() {
@@ -169,11 +181,15 @@ class AssistantMonitorService : Service() {
         val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         try {
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 45_000L, 40f, locationListener, mainLooper)
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 4_000L, 15f, locationListener, mainLooper)
                 locationListenerRegistered = true
             }
             if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 45_000L, 40f, locationListener, mainLooper)
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 8_000L, 25f, locationListener, mainLooper)
+                locationListenerRegistered = true
+            }
+            if (lm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 3_000L, 10f, locationListener, mainLooper)
                 locationListenerRegistered = true
             }
         } catch (_: Exception) {
@@ -217,7 +233,7 @@ class AssistantMonitorService : Service() {
                 } catch (_: Exception) {
                 }
                 val app = application as AssistantApplication
-                val intervalSec = app.container.settingsStore.current().locationPollIntervalSec.coerceIn(15, 600)
+                val intervalSec = app.container.settingsStore.current().locationPollIntervalSec.coerceIn(5, 120)
                 delay(intervalSec * 1000L)
             }
         }
@@ -272,7 +288,7 @@ class AssistantMonitorService : Service() {
         var locSummary = _status.value.lastLocationSummary
         if (locationTasks.isNotEmpty() && app.container.locationHelper.hasLocationPermission()) {
             val fresh = lastKnownLocation?.let {
-                if (now - it.time < 90_000L) it else null
+                if (now - it.time < 20_000L) it else null
             }
             val geo = if (fresh != null) {
                 hu.zseton.assistant.tools.GeoPoint(fresh.latitude, fresh.longitude, fresh.accuracy, fresh.provider ?: "")
@@ -282,23 +298,7 @@ class AssistantMonitorService : Service() {
 
             if (geo != null) {
                 locSummary = String.format(java.util.Locale.US, "%.5f, %.5f", geo.latitude, geo.longitude)
-                for (task in locationTasks) {
-                    when (task.triggerType) {
-                        TriggerTypes.LOCATION_GEOFENCE -> {
-                            val prev = geofenceState[task.id]
-                            val (insideNow, summary) = TaskTriggerEvaluator.checkGeofence(
-                                task, geo.latitude, geo.longitude, prev, now
-                            )
-                            geofenceState[task.id] = insideNow
-                            if (summary != null) {
-                                triggerTask(task, summary)
-                            }
-                        }
-                        TriggerTypes.NEARBY_POI -> {
-                            evaluateNearbyPoiTask(task, geo.latitude, geo.longitude, now)
-                        }
-                    }
-                }
+                evaluateLocationTasksNow(geo.latitude, geo.longitude)
             }
         }
 
@@ -311,6 +311,38 @@ class AssistantMonitorService : Service() {
             lastCheckAt = now,
             lastLocationSummary = locSummary
         )
+    }
+
+    private suspend fun evaluateLocationTasksNow(lat: Double, lon: Double) {
+        val app = application as AssistantApplication
+        val now = System.currentTimeMillis()
+        val locationTasks = app.container.db.taskDao().getEnabled().filter {
+            it.triggerType == TriggerTypes.LOCATION_GEOFENCE || it.triggerType == TriggerTypes.NEARBY_POI
+        }
+        if (locationTasks.isEmpty()) return
+
+        _status.value = _status.value.copy(
+            lastCheckAt = now,
+            lastLocationSummary = String.format(java.util.Locale.US, "%.5f, %.5f", lat, lon)
+        )
+
+        for (task in locationTasks) {
+            when (task.triggerType) {
+                TriggerTypes.LOCATION_GEOFENCE -> {
+                    val prev = geofenceState[task.id]
+                    val (insideNow, summary) = TaskTriggerEvaluator.checkGeofence(
+                        task, lat, lon, prev, now
+                    )
+                    geofenceState[task.id] = insideNow
+                    if (summary != null) {
+                        triggerTask(task, summary)
+                    }
+                }
+                TriggerTypes.NEARBY_POI -> {
+                    evaluateNearbyPoiTask(task, lat, lon, now)
+                }
+            }
+        }
     }
 
     private suspend fun evaluateNearbyPoiTask(task: TaskEntity, lat: Double, lon: Double, now: Long) {
@@ -385,6 +417,15 @@ class AssistantMonitorService : Service() {
     private fun triggerTask(task: TaskEntity, triggerContext: String) {
         if (!executingTasks.add(task.id)) return
         _status.value = _status.value.copy(lastEventSummary = "${task.title}: $triggerContext")
+        // Instant Dynamic Island feedback the moment the trigger fires (before AI finishes)
+        DynamicIslandOverlay.show(
+            context = this,
+            title = task.title,
+            message = "$triggerContext — feldolgozás...",
+            taskId = task.id,
+            expandedInitially = false,
+            autoHideMs = 45_000L
+        )
         scope.launch {
             try {
                 val app = application as AssistantApplication

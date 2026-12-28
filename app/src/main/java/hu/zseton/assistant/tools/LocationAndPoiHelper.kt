@@ -95,14 +95,14 @@ class LocationAndPoiHelper(private val context: Context) {
         }
 
         val now = System.currentTimeMillis()
-        if (bestLast != null && (now - bestLast.time) < 90_000L && bestLast.accuracy <= 100f) {
+        if (bestLast != null && (now - bestLast.time) < 25_000L) {
             return@withContext GeoPoint(bestLast.latitude, bestLast.longitude, bestLast.accuracy, bestLast.provider ?: "")
         }
 
-        // Try requesting a fresh fix on API 30+
+        // Try requesting a fresh fix on API 30+ (short 3.5s timeout so we stay snappy)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && providers.isNotEmpty()) {
             val preferred = providers.firstOrNull { it != LocationManager.PASSIVE_PROVIDER } ?: providers.first()
-            val fresh = withTimeoutOrNull(8_000L) {
+            val fresh = withTimeoutOrNull(3_500L) {
                 suspendCancellableCoroutine<Location?> { cont ->
                     try {
                         lm.getCurrentLocation(
